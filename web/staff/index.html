@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="vi" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Quầy vé · CineBook</title>
+    <link rel="stylesheet" href="/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/css/cinebook.css">
+    <link rel="stylesheet" href="/css/cinema.css">
+    <script type="module" src="/js/page.js"></script>
+    <script type="module" src="/js/showtime-manage.js"></script>
+</head>
+<body data-role="STAFF">
+<header class="topbar"><div class="frame bar-inner">
+    <a class="brand" href="/" aria-label="CineBook — Trang chủ"><span class="film-mark" aria-hidden="true"></span>Cine<span>Book</span></a>
+    <nav id="account-nav" aria-label="Tài khoản"><a href="/login.html">Đăng nhập</a><a class="btn btn-outline-light" href="/register.html">Đăng ký</a></nav>
+</div></header>
+<main class="frame main-frame"><div id="notice" class="alert" role="status" aria-live="polite" hidden></div>
+    <section class="hero area"><div class="hero-copy"><h1>Quầy vé<span class="dot">.</span></h1>
+    <p>Quản lý lịch chiếu, bán vé tại quầy và tra cứu đặt vé.</p>
+    <a class="btn btn-outline-light" href="/">Về trang chủ</a></div></section>
+    <h2>Counter booking</h2>
+    <section id="customer-search"></section>
+    <fieldset id="purchase" class="my-3">
+        <label>Customer <select id="buyer" class="form-select"></select></label>
+        <label>Movie <select id="movie" class="form-select"></select></label>
+        <p id="movie-info"></p>
+        <label>Showtime <select id="show" class="form-select"></select></label>
+        <p id="show-info"></p>
+        <div id="seats" class="d-flex flex-wrap gap-2 my-3"></div><p id="estimate"></p>
+        <label>Simulated payment <select id="outcome" class="form-select"><option>SUCCESS</option><option>FAILURE</option></select></label>
+        <button id="buy" class="btn btn-primary" disabled>Confirm counter booking</button>
+    </fieldset>
+    <div id="purchase-status" role="status"></div>
+    <section class="my-4" id="booking-list"><h2>Booking management</h2></section>
+    <section><h2>Booking detail</h2><div id="detail" aria-live="polite">Select a booking to view tickets and payments.</div></section>
+    <script type="module" src="/js/booking-management.js"></script>
+
+    <section id="staff-showtimes-workspace" class="cinema-section" aria-label="Quản lý lịch chiếu">
+        <div class="admin-grid">
+            <div class="cinema-card">
+                <div class="section-head">
+                    <h2>Lịch chiếu</h2>
+                    <form data-st-filter class="search-bar">
+                        <select data-st-filter-movie class="form-select" aria-label="Lọc theo phim"></select>
+                        <select data-st-filter-room class="form-select" aria-label="Lọc theo phòng"></select>
+                        <input data-st-filter-date class="form-control" type="date" aria-label="Lọc theo ngày">
+                        <select data-st-filter-status class="form-select" aria-label="Lọc theo trạng thái">
+                            <option value="SCHEDULED">SCHEDULED</option>
+                            <option value="ALL">Tất cả trạng thái</option>
+                            <option value="CANCELLED">CANCELLED</option>
+                        </select>
+                        <button class="btn btn-primary" type="submit">Lọc</button>
+                    </form>
+                </div>
+                <p data-st-empty class="empty-note">Đang tải lịch chiếu...</p>
+                <div class="table-wrap">
+                    <table class="cinema-table">
+                        <thead><tr><th>Phim &amp; Phòng</th><th>Thời gian (VN +07:00)</th><th>Giá vé</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+                        <tbody data-st-rows></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="cinema-card">
+                <h2 data-st-form-title>Tạo suất chiếu mới</h2>
+                <form data-st-form>
+                    <div class="field">
+                        <label class="form-label" for="staff-st-movie">Phim</label>
+                        <select id="staff-st-movie" name="movieId" class="form-select form-control" required></select>
+                    </div>
+                    <div class="field">
+                        <label class="form-label" for="staff-st-room">Phòng chiếu</label>
+                        <select id="staff-st-room" name="roomId" class="form-select form-control" required></select>
+                    </div>
+                    <div class="field">
+                        <label class="form-label" for="staff-st-date">Ngày chiếu (giờ Việt Nam)</label>
+                        <input id="staff-st-date" name="startDate" class="form-control" type="date" required>
+                    </div>
+                    <div class="field">
+                        <label class="form-label" for="staff-st-time">Giờ bắt đầu</label>
+                        <input id="staff-st-time" name="startClock" class="form-control" type="time" required>
+                        <p class="form-hint">Giờ kết thúc tính theo thời lượng phim; cách suất kế tiếp tối thiểu 15 phút.</p>
+                    </div>
+                    <div class="field">
+                        <label class="form-label" for="staff-st-std">Giá ghế STANDARD (VND)</label>
+                        <input id="staff-st-std" name="standardPrice" class="form-control" type="number" min="1" step="1" value="75000" required>
+                    </div>
+                    <div class="field">
+                        <label class="form-label" for="staff-st-vip">Giá ghế VIP (VND)</label>
+                        <input id="staff-st-vip" name="vipPrice" class="form-control" type="number" min="1" step="1" value="110000" required>
+                    </div>
+                    <div class="actions">
+                        <button class="btn btn-primary" type="submit">Lưu suất chiếu</button>
+                        <button data-st-cancel-edit class="btn btn-outline-light" type="button" hidden>Hủy sửa</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </section>
+</main>
+<footer class="frame footer"><a href="/">CineBook</a><span>Rạp chiếu phim</span></footer>
+</body></html>

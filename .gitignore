@@ -1,0 +1,56 @@
+# Android / Gradle
+.gradle/
+.kotlin/
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# Gradle Wrapper
+!gradle/wrapper/gradle-wrapper.jar
+
+# Spring Boot / Maven
+backend/target/
+*.class
+*.war
+*.ear
+*.log
+application-local.properties
+application-local.yml
+application-local.yaml
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# SQL Server
+*.mdf
+*.ldf
+*.ndf
+*.bak
+*.trn
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+
+# Signing keys
+*.jks
+*.keystore
+keystore.properties
+
+# Operating system
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Temporary files
+*.tmp
+*.swp

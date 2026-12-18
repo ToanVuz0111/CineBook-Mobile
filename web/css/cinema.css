@@ -1,0 +1,53 @@
+/* TV2 Cinema Management & Public Catalog Styles (extends cinebook.css) */
+.cinema-section { margin-top: 2rem; }
+.section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+.section-head h2 { margin: 0; font-size: 1.55rem; font-weight: 700; }
+.cinema-card { background: var(--surface); border: 1px solid var(--line); border-radius: .85rem; padding: 1.25rem; }
+.search-bar { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; }
+.search-bar .form-control, .search-bar .form-select { width: auto; min-width: 210px; background: #121114; color: var(--ink); border-color: #635a60; }
+.movie-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1rem; }
+.movie-tile { background: var(--surface); border: 1px solid var(--line); border-radius: .85rem; padding: 1.15rem; display: flex; flex-direction: column; justify-content: space-between; gap: .75rem; transition: border-color .15s ease; }
+.movie-tile:hover { border-color: var(--accent); }
+.movie-tile h3 { margin: 0; font-size: 1.12rem; font-weight: 700; }
+.movie-meta { color: var(--muted); font-size: .88rem; display: flex; flex-wrap: wrap; gap: .6rem; }
+.chip-row { display: flex; flex-wrap: wrap; gap: .4rem; }
+.genre-chip { font-size: .78rem; padding: .2rem .55rem; border-radius: 999px; background: #2b2429; border: 1px solid #4e434a; color: #ece5e6; }
+.status-badge { display: inline-block; font-size: .76rem; font-weight: 600; padding: .2rem .55rem; border-radius: 999px; }
+.status-badge.active { background: #1c3a2a; color: #9ae6b4; border: 1px solid #386b4f; }
+.status-badge.inactive { background: #3b2025; color: #f6b3ba; border: 1px solid #7f3d47; }
+.detail-box { margin-top: 1.25rem; background: #17151a; border: 1px solid #594a53; border-radius: .85rem; padding: 1.25rem; }
+.detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: .75rem; }
+.pager { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; margin-top: 1rem; color: var(--muted); font-size: .9rem; }
+.admin-tabs { display: flex; flex-wrap: wrap; gap: .65rem; margin-bottom: 1.25rem; }
+.admin-tabs .btn[aria-selected="true"] { background: #bd303b; border-color: #bd303b; color: #fff; }
+.admin-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr); gap: 1.25rem; align-items: start; }
+.genre-checklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: .45rem; padding: .7rem; background: #121114; border: 1px solid #635a60; border-radius: .45rem; }
+.genre-checklist label { display: flex; align-items: center; gap: .45rem; font-size: .88rem; cursor: pointer; }
+.table-wrap { overflow-x: auto; }
+.cinema-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.cinema-table th, .cinema-table td { padding: .68rem .6rem; border-bottom: 1px solid var(--line); vertical-align: middle; text-align: left; }
+.cinema-table th { color: var(--muted); font-weight: 600; font-size: .82rem; text-transform: uppercase; letter-spacing: .04em; }
+.row-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.btn-sm-cb { padding: .3rem .65rem; font-size: .82rem; }
+.room-list { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 1rem; }
+.room-pill { background: #161419; border: 1px solid var(--line); color: var(--ink); border-radius: .6rem; padding: .55rem .9rem; cursor: pointer; font-weight: 600; font-size: .9rem; }
+.room-pill.selected { border-color: var(--accent); background: #2c1920; }
+.seat-legend { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; font-size: .84rem; color: var(--muted); margin-bottom: .85rem; }
+.legend-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: .35rem; vertical-align: -2px; }
+.seat-std { background: #263142; border: 1px solid #4c6282; color: #dbe9ff; }
+.seat-vip { background: #4b2d18; border: 1px solid #c98636; color: #ffe3b8; }
+.seat-inactive { opacity: .45; text-decoration: line-through; }
+.screen-bar { text-align: center; font-size: .78rem; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); border-top: 3px solid var(--accent); padding-top: .35rem; margin: .5rem auto 1rem; max-width: 420px; }
+.seat-rows { display: flex; flex-direction: column; gap: .5rem; }
+.seat-row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.seat-row-label { width: 1.8rem; font-weight: 700; color: var(--muted); font-size: .85rem; }
+.seat-cell { min-width: 46px; padding: .35rem .45rem; border-radius: .38rem; text-align: center; font-size: .8rem; font-weight: 600; }
+.empty-note { color: var(--muted); padding: 1.1rem 0; margin: 0; }
+.form-hint { color: var(--muted); font-size: .82rem; margin-top: .25rem; }
+.detail-schedule-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.detail-schedule-head h4 { margin: 0; font-size: 1.05rem; font-weight: 700; }
+.showtime-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .65rem; margin-top: .5rem; }
+.showtime-pill { background: #1e1b22; border: 1px solid var(--line); border-radius: .6rem; padding: .65rem .8rem; display: flex; flex-direction: column; gap: .2rem; }
+@media (max-width: 900px) {
+    .admin-grid { grid-template-columns: 1fr; }
+}

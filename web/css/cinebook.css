@@ -1,0 +1,59 @@
+:root {
+    color-scheme: dark;
+    --ground: #111113;
+    --surface: #1b191c;
+    --ink: #faf7f4;
+    --muted: #c7c0c1;
+    --accent: #ef565b;
+    --line: #423b40;
+}
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); font-family: "Segoe UI", Arial, sans-serif; }
+.frame { width: min(1160px, 91%); margin-inline: auto; }
+.topbar { border-bottom: 1px solid var(--line); }
+.bar-inner, #account-nav, .actions, .footer { display: flex; align-items: center; gap: 1rem; }
+.bar-inner { justify-content: space-between; min-height: 76px; gap: 2rem; padding-block: .85rem; }
+.brand { display: inline-flex; align-items: center; font-size: 1.65rem; font-weight: 800; letter-spacing: -.08em; text-decoration: none; color: var(--ink); }
+.brand > span:last-child, .dot { color: var(--accent); }
+.film-mark { display: inline-block; width: 24px; height: 19px; margin-right: .65rem; border: 2px solid var(--accent); border-radius: 3px; border-block: 5px dotted var(--accent); transform: rotate(-9deg); }
+#account-nav { flex-wrap: wrap; justify-content: flex-end; font-size: .92rem; }
+#account-nav > a, .footer a { text-decoration: none; color: var(--ink); }
+#account-nav > span { max-width: 14rem; overflow-wrap: anywhere; color: var(--muted); }
+#account-nav a:hover, .footer a:hover { text-decoration: underline; }
+.btn { font-weight: 600; border-radius: .45rem; padding: .72rem 1.3rem; }
+.btn-primary { --bs-btn-color: white; --bs-btn-bg: #bd303b; --bs-btn-border-color: #bd303b; --bs-btn-hover-bg: #a92432; --bs-btn-hover-border-color: #a92432; --bs-btn-active-bg: #941d2a; --bs-btn-disabled-bg: #684047; --bs-btn-disabled-border-color: #684047; }
+.btn-outline-light { --bs-btn-border-color: #807778; --bs-btn-hover-bg: #41373a; --bs-btn-hover-color: white; }
+#account-nav .btn { padding: .45rem .85rem; }
+.main-frame { padding-block: clamp(1.3rem, 4vw, 3.5rem); flex: 1; }
+.hero, .cinema-panel { background-color: #281c21; background-image: linear-gradient(90deg, rgba(12,10,13,.96), rgba(16,12,17,.54) 60%, rgba(18,12,15,.1)), url("/assets/cinema.jpg"); background-size: cover; background-position: center; }
+.hero { display: flex; align-items: flex-end; min-height: clamp(390px, 62vh, 660px); padding: clamp(1.5rem, 5.7vw, 5rem); border-radius: 1rem; border: 1px solid var(--line); }
+.hero-copy { max-width: 48rem; }
+h1 { font-weight: 750; line-height: 1.1; letter-spacing: -.052em; }
+.hero h1 { font-size: clamp(2.65rem, 6vw, 5.6rem); margin-bottom: 1.1rem; }
+.hero p { max-width: 28rem; line-height: 1.6; color: #e1dbdb; }
+.actions { flex-wrap: wrap; margin-top: 1.8rem; }
+.footer { justify-content: space-between; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; padding-block: 1.35rem; }
+.account-layout { display: grid; grid-template-columns: 1fr minmax(330px,.85fr); flex: 1; align-content: center; padding-block: 2.2rem; }
+.cinema-panel { min-height: 400px; background-position: 60% center; border-radius: 1rem 0 0 1rem; }
+.form-panel { padding: clamp(1.6rem, 4.6vw, 4.5rem); background: var(--surface); border: 1px solid var(--line); border-radius: 0 1rem 1rem 0; }
+.form-panel h1 { font-size: clamp(2.25rem, 3.8vw, 3.3rem); }
+.form-panel p { color: var(--muted); }
+.field { margin-block: 1rem; }
+.form-label { font-size: .9rem; font-weight: 600; }
+.form-control { background: #121114; color: var(--ink); border-color: #635a60; min-height: 44px; }
+.form-control:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #ef565b33; }
+.password-row { position: relative; }
+.password-row:has(button) input { padding-right: 4rem; }
+.password-row button { position: absolute; right: .6rem; top: 50%; transform: translateY(-50%); color: #f7b1b4; background: transparent; border: 0; padding: .45rem; }
+.switch-form { margin: 1.5rem 0 0; }
+.switch-form a { color: #ffb0b2; }
+.alert { color: #ffd3d5; background: #381c24; border: 1px solid #93545d; }
+.alert.success { color: #d9f5e3; border-color: #467458; background: #1d3025; }
+:focus-visible { outline: 3px solid #ffa2a4; outline-offset: 3px; }
+@media (max-width: 700px) {
+    .account-layout { grid-template-columns: 1fr; }
+    .cinema-panel { min-height: 8rem; background-position: center 60%; border-radius: 1rem 1rem 0 0; }
+    .form-panel { border-radius: 0 0 1rem 1rem; }
+    .bar-inner { flex-wrap: wrap; gap: .45rem 1rem; }
+    #account-nav { justify-content: flex-start; gap: .7rem; }
+    .hero { background-image: linear-gradient(0deg, #100c10 0%, #181315b8 65%, #1813154d), url("/assets/cinema.jpg"); }
+}

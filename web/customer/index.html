@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Customer bookings · CineBook</title>
+    <link rel="stylesheet" href="/css/bootstrap.min.css"><link rel="stylesheet" href="/css/cinebook.css">
+    <script type="module" src="/js/page.js"></script><script type="module" src="/js/booking.js"></script>
+</head>
+<body data-role="CUSTOMER">
+<header class="topbar"><div class="frame bar-inner">
+    <a class="brand" href="/">Cine<span>Book</span></a><nav id="account-nav" aria-label="Account"></nav>
+</div></header>
+<main class="frame main-frame">
+    <div id="notice" class="alert" role="status" hidden></div>
+    <h1>Book tickets</h1>
+    <fieldset id="purchase" class="mb-4">
+        <label class="d-block mb-2">Movie <select id="movie" class="form-select"></select></label>
+        <p id="movie-info"></p>
+        <label class="d-block mb-2">Showtime <select id="show" class="form-select"></select></label>
+        <p id="show-info"></p>
+        <p class="small" aria-label="Seat status legend">
+            <strong>Legend:</strong> <span>Available</span> · <span>Unavailable</span> · <span>Selected</span>
+        </p>
+        <div id="seats" class="d-flex flex-wrap gap-2 my-3"></div>
+        <p id="estimate"></p>
+        <label>Simulated payment <select id="outcome" class="form-select"><option>SUCCESS</option><option>FAILURE</option></select></label>
+        <button id="buy" class="btn btn-primary" disabled>Confirm booking</button>
+    </fieldset>
+    <div id="purchase-status" role="status"></div>
+    <section class="my-4"><h2>My bookings</h2><button id="reload" class="btn btn-outline-light">Refresh history</button>
+        <div id="history" aria-live="polite"></div>
+        <button id="prev" class="btn btn-outline-light" disabled>Previous</button>
+        <button id="next" class="btn btn-outline-light" disabled>Next</button></section>
+    <section><h2>Booking detail</h2><div id="detail" aria-live="polite">Select a booking from your history.</div></section>
+</main></body></html>

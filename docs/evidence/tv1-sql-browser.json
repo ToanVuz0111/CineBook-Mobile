@@ -1,0 +1,93 @@
+{
+  "database": "CineBook_Test",
+  "commit": "90a1703",
+  "checks": [
+    {
+      "check": "Database health",
+      "status": "PASS",
+      "observed": "Packaged JAR reported CineBook_Test"
+    },
+    {
+      "check": "Guest session",
+      "status": "PASS",
+      "observed": "Private page redirected to login; /me 401"
+    },
+    {
+      "check": "Missing CSRF",
+      "status": "PASS",
+      "observed": "All three auth POSTs returned 403"
+    },
+    {
+      "check": "Register",
+      "status": "PASS",
+      "observed": "201 CUSTOMER; login page opened; still anonymous"
+    },
+    {
+      "check": "Duplicate username",
+      "status": "PASS",
+      "observed": "Case variant returned 409 USERNAME_ALREADY_EXISTS with visible notice"
+    },
+    {
+      "check": "Wrong password",
+      "status": "PASS",
+      "observed": "401 INVALID_CREDENTIALS with visible notice"
+    },
+    {
+      "check": "CUSTOMER login and refresh",
+      "status": "PASS",
+      "observed": "200; correct landing page; session ID rotated; /me matched login after refresh"
+    },
+    {
+      "check": "CUSTOMER authorization and CSRF",
+      "status": "PASS",
+      "observed": "Own page 200; two other pages 403; pre-login CSRF token rejected (403)"
+    },
+    {
+      "check": "CUSTOMER logout",
+      "status": "PASS",
+      "observed": "Fresh token accepted; logout 204; /me 401"
+    },
+    {
+      "check": "STAFF login and refresh",
+      "status": "PASS",
+      "observed": "200; correct landing page; session ID rotated; /me matched login after refresh"
+    },
+    {
+      "check": "STAFF authorization and CSRF",
+      "status": "PASS",
+      "observed": "Own page 200; two other pages 403; pre-login CSRF token rejected (403)"
+    },
+    {
+      "check": "STAFF logout",
+      "status": "PASS",
+      "observed": "Fresh token accepted; logout 204; /me 401"
+    },
+    {
+      "check": "ADMIN login and refresh",
+      "status": "PASS",
+      "observed": "200; correct landing page; session ID rotated; /me matched login after refresh"
+    },
+    {
+      "check": "ADMIN authorization and CSRF",
+      "status": "PASS",
+      "observed": "Own page 200; two other pages 403; pre-login CSRF token rejected (403)"
+    },
+    {
+      "check": "ADMIN logout",
+      "status": "PASS",
+      "observed": "Fresh token accepted; logout 204; /me 401"
+    },
+    {
+      "check": "Disabled account",
+      "status": "PASS",
+      "observed": "Only synthetic customer disabled; existing session returned /me 401; private page redirected"
+    },
+    {
+      "check": "Browser runtime",
+      "status": "PASS",
+      "observed": "No uncaught JavaScript errors"
+    }
+  ],
+  "browser": "Chrome 159.0.8154.59",
+  "finishedUtc": "2026-12-17T12:36:45.897Z"
+}

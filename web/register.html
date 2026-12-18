@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="vi" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tạo tài khoản · CineBook</title>
+    <link rel="stylesheet" href="/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/css/cinebook.css">
+    <script type="module" src="/js/page.js"></script>
+</head>
+<body>
+<header class="topbar"><div class="frame bar-inner">
+    <a class="brand" href="/" aria-label="CineBook — Trang chủ"><span class="film-mark" aria-hidden="true"></span>Cine<span>Book</span></a>
+    <nav id="account-nav" aria-label="Tài khoản"><a href="/login.html">Đăng nhập</a><a class="btn btn-outline-light" href="/register.html">Đăng ký</a></nav>
+</div></header>
+<main class="frame account-layout">
+    <aside class="cinema-panel" aria-hidden="true"></aside>
+    <section class="form-panel"><h1>Tạo tài khoản<span class="dot">.</span></h1>
+    <p>Đăng ký tài khoản khách hàng CineBook.</p>
+    <div id="notice" class="alert" role="status" aria-live="polite" hidden></div>
+    <form id="auth-form" method="post" data-action="register">
+        <div class="field"><label class="form-label" for="username">Tên đăng nhập</label><input class="form-control" id="username" name="username" type="text" autocomplete="username" maxlength="64" required></div>
+        <div class="field"><label class="form-label" for="fullName">Họ tên</label><input class="form-control" id="fullName" name="fullName" type="text" autocomplete="name" maxlength="120" required></div>
+        <div class="field"><label class="form-label" for="email">Email (không bắt buộc)</label><input class="form-control" id="email" name="email" type="email" autocomplete="email" maxlength="254"></div>
+        <div class="field"><label class="form-label" for="password">Mật khẩu</label>
+        <div class="password-row"><input class="form-control" id="password" name="password" type="password" autocomplete="new-password" required></div></div>
+        <div class="field"><label class="form-label" for="confirmPassword">Xác nhận mật khẩu</label><input class="form-control" id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required></div>
+        <button class="btn btn-primary w-100" type="submit" disabled>Tạo tài khoản</button>
+    </form>
+    <noscript>Vui lòng bật JavaScript để sử dụng biểu mẫu.</noscript>
+    <p class="switch-form">Đã có tài khoản? <a href="/login.html">Đăng nhập</a></p></section>
+</main>
+<footer class="frame footer"><a href="/">CineBook</a><span>Rạp chiếu phim</span></footer>
+</body></html>

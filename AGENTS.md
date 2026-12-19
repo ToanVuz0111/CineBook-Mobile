@@ -4,11 +4,11 @@ Build a Customer-only Android MVP against the existing Spring session API. Use [
 
 | Owner | Branch | Responsibility |
 | --- | --- | --- |
-| Member 1 | `feature/foundation-auth` | Gradle and manifest, manual DI, network/session/CSRF, DataStore theme, navigation, Login, Register, Profile, Logout, backend verification and final integration |
-| Member 2 | `feature/movies-showtimes` | Movie/showtime Retrofit APIs, DTOs, repositories, Home, Search, Movie Detail and Showtime Selection |
-| Member 3 | `feature/booking-tickets` | Seat inventory and booking APIs, DTOs and repository, seats, checkout, simulated payment, success, history, details and cancellation |
+| Member 1 (I01–I08) | `feature/integration` | Gradle and manifest, manual DI, network/session/CSRF, DataStore theme, navigation, Login, Register, Profile, Logout, backend verification and final integration |
+| Member 2 (C01–C07) | `feature/movie-catalog` | Movie/showtime Retrofit APIs, DTOs, repositories, Home, Search, Movie Detail and Showtime Selection |
+| Member 3 (B01–B09) | `feature/booking-tickets` | Seat inventory and booking APIs, DTOs and repository, seats, checkout, simulated payment, success, history, details and cancellation |
 
-Integrate on `main`. Do not create a develop branch. Start both feature branches from the reviewed foundation on main. Keep feature changes in the owner's scope. Request shared route, dependency, network or backend changes through Member 1. Member 1 coordinates merges and verifies both feature handoffs on the combined build.
+Integrate on `main`. Do not create a develop branch. Keep feature/foundation-auth at the reviewed F05 checkpoint. The three delivery branches start from the reviewed foundation merge on main. Follow the [team onboarding guide](docs/mobile-team-onboarding.md) and [integration contracts](docs/mobile-integration-contracts.md). Keep feature changes in the owner's scope. Request shared route, dependency, network or backend changes through Member 1. Member 1 coordinates merges and verifies both feature handoffs on the combined build.
 
 Use Kotlin, Compose Material 3, MVVM, StateFlow and coroutines. Follow [the architecture](docs/mobile-architecture.md) for injection, navigation and session handling. Send Customer writes through the shared client. Keep SQL access, authorization, pricing and refund decisions on the server. Room favorites are optional after MVP acceptance.
 

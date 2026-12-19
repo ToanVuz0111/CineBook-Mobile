@@ -1,17 +1,42 @@
 # Mobile delivery plan
 
-The clock starts after F01 review. The critical dependency is a working session-aware Android foundation on main. Until that gate passes, Members 2 and 3 can review their contracts and fixtures, but parallel feature development waits.
+F01–F05 passed review at `f67b247a468991c0626afd77e810b0d4c31a0379` and reached main in `44eae60`. The live Pixel 6 F05 Customer journey and F02 backend results are recorded in the [test plan](mobile-test-plan.md) and [backend verification](mobile-backend-verification.md). All three delivery branches start at the foundation merge.
 
-| Day and milestone | Work and ownership | Dependency and acceptance |
+## Parallel delivery and acceptance gates
+
+The following breakdown defines the proposed work after Foundation. Review I01–I02 on feature/integration. M2 can begin C01 and M3 can begin B01 independently from the reviewed baseline. Use the [onboarding fixtures](mobile-team-onboarding.md) for live tests and the [integration contracts](mobile-integration-contracts.md) for independent test hosts.
+
+| Owner and branch | Task | Acceptance evidence |
 | --- | --- | --- |
-| 1 · F02 foundation | M1 builds the debug APK with the existing pins, provisions local API access, verifies a future screening and checks health from the emulator. Add shared dependencies, manual container, cookie jar, CSRF handling, error mapping, theme storage and navigation. Exercise registration, login, profile and logout. M2 reviews movie/showtime DTOs and identifies a usable movie ID. M3 reviews inventory, booking responses and test seats. | Starts after F01 review. M1 integrates the reviewed foundation from feature/foundation-auth into main. A Customer can register, sign in, read identity, call a CSRF-protected write (logout) and return to signed-out navigation. Theme survives relaunch. Supply working client/repository injection points, route callbacks with IDs and sanitized verification results to both owners. |
-| 2 · Feature slices | From that main revision M2 builds Home, paged title search, detail and showtime queries. M3 builds live inventory, selection, checkout and the booking request on the two assigned feature branches. M1 verifies expiry, role gating and error handling and resolves shared requests. | Requires Day 1 gate. M2 demonstrates a real movie leading to a future showtime ID. M3 can use that ID independently, display available seats and submit one successful simulated payment. The API supplies ticket IDs and total. |
-| 3 · Customer journey | M2 finishes cinema-date filtering, stale/empty/error states and the showtime-to-seats callback. M3 finishes payment failure/conflict recovery, success, paged history, ticket detail and eligible cancellation. M1 wires destinations and reviews the two branches against main. | Requires Day 2 IDs and shared session. Combined debug build reaches booking success from search, opens detail by booking ID and reflects a permitted refund in history/detail. A failed payment creates no ticket. |
-| 4 · Integrated MVP | M1 coordinates feature merges, runs the full emulator journey and checks logout/back stack, process restart, theme and network recovery. M2 checks search pagination and cinema-day boundaries. M3 checks competing seat selection, ownership and the refund cutoff with test fixtures. | Requires integrated features. All mandatory requirements have an observed result in the mobile test matrix. Resolve failures in auth, booking integrity and cancellation before accepting the demo. Record build revision and sanitized evidence. |
-| 5 · Buffer | M1 triages by impact and coordinates fixes. M2 owns catalog/schedule defects. M3 owns booking/ticket defects. Repeat affected cases and the complete journey against fresh future seats. | Starts with Day 4 results. Accept a repeatable Customer demo, passing mandatory cases and a list of any remaining limitations. Defer Room favorites whenever mandatory work or verification remains. |
+| M1 · feature/integration | I01 team setup | Remote branches, reproducible setup, dated fixtures, build and smoke results |
+| M1 | I02 integration contracts | Reviewed ownership, endpoint shapes, callbacks, draft and UI conventions |
+| M1 | I03 catalog integration | Construct M2 dependencies and exercise public catalog routes |
+| M1 | I04 booking integration | Wire the Customer graph, shared draft and ID handoffs |
+| M1 | I05 session regression | Check guest access, expiry, logout and private stack reset |
+| M1 | I06 end-to-end integration | Search through purchase, detail, refund and logout on one build |
+| M1 | I07 verification | Record recovery, contention, accessibility and theme results with owners |
+| M1 | I08 final handoff | Resolve mandatory failures and publish reviewed main revision and reproducible demo evidence |
+| M2 · feature/movie-catalog | C01 catalog data | Decode movie detail, nullable date, genres and paged reads |
+| M2 | C02 Home | Active list with load, empty, failure and safe retry |
+| M2 | C03 search | Paged title search resets on query change and ignores stale results |
+| M2 | C04 movie detail | Show actual fields and emit movieId for schedules |
+| M2 | C05 showtime data | Decode array/detail, apply cinema-date filters and compare start instants |
+| M2 | C06 showtime selection | Display future scheduled shows and emit showtimeId |
+| M2 | C07 handoff | Demonstrate guest browsing, paging, empty dates and ID callbacks |
+| M3 · feature/booking-tickets | B01 inventory data | Read a known screening directly, decode available Standard and VIP seats |
+| M3 | B02 selection | Distinct available IDs, restored inventory validation and integer estimate |
+| M3 | B03 checkout | One deliberate submission, graph state survives navigation |
+| M3 | B04 payment and recovery | Simulate failure, resolve stale seats and reconcile a lost response |
+| M3 | B05 confirmation | Server ticket prices/total and bookingId reach detail |
+| M3 | B06 history | Owned paged results, search and empty states |
+| M3 | B07 detail | Owned booking, tickets and payment/refund rows; handle 403/404 |
+| M3 | B08 cancellation | Confirm once, respect server cutoff and refresh refund and inventory |
+| M3 | B09 handoff | Demonstrate success, contention, failure, unknown outcome and ownership cases |
 
-If the Day 1 gate slips, use buffer time and shift the feature start together. A host-only API check does not establish that Android can retain its session. If demo schedules expire, M1 arranges a future screening through the existing management flow on the designated demo database.
+M1 reviews feature handoffs and integrates shared files on feature/integration. Review the combined build before merging to main. Use buffer time for failed mandatory cases and rerun the affected journey against future screenings. Room favorites remain optional after acceptance.
 
 ## Handoff evidence
+
+The four-day schedule uses day 1 for Foundation and team readiness, day 2 for parallel catalog and booking data slices, day 3 for screen handoffs and day 4 for the integrated journey. Day 5 is the defect and retest buffer.
 
 M1 records the tested base URL pattern, build command, runtime prerequisites and session lifecycle results. M2 supplies the selected movie and showtime IDs and evidence for empty/search/date states. M3 supplies test booking IDs and before/after inventory and refund results. Use disposable records and omit authentication material. [Verification cases](mobile-test-plan.md)

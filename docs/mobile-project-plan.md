@@ -4,34 +4,34 @@ F01–F05 passed review at `f67b247a468991c0626afd77e810b0d4c31a0379` and reache
 
 ## Parallel delivery and acceptance gates
 
-The following breakdown defines the proposed work after Foundation. Review I01–I02 on feature/integration. M2 can begin C01 and M3 can begin B01 independently from the reviewed baseline. Use the [onboarding fixtures](mobile-team-onboarding.md) for live tests and the [integration contracts](mobile-integration-contracts.md) for independent test hosts.
+I01–I02 were completed at `24c89cd` and merged into main at `652ccf4`. M2 can begin C01 and M3 can begin B01 independently from the reviewed baseline. Use the [onboarding fixtures](mobile-team-onboarding.md) for live tests and the [integration contracts](mobile-integration-contracts.md) for independent test hosts.
 
 | Owner and branch | Task | Acceptance evidence |
 | --- | --- | --- |
-| M1 · feature/integration | I01 team setup | Remote branches, reproducible setup, dated fixtures, build and smoke results |
-| M1 | I02 integration contracts | Reviewed ownership, endpoint shapes, callbacks, draft and UI conventions |
-| M1 | I03 catalog integration | Construct M2 dependencies and exercise public catalog routes |
-| M1 | I04 booking integration | Wire the Customer graph, shared draft and ID handoffs |
-| M1 | I05 session regression | Check guest access, expiry, logout and private stack reset |
-| M1 | I06 end-to-end integration | Search through purchase, detail, refund and logout on one build |
-| M1 | I07 verification | Record recovery, contention, accessibility and theme results with owners |
-| M1 | I08 final handoff | Resolve mandatory failures and publish reviewed main revision and reproducible demo evidence |
-| M2 · feature/movie-catalog | C01 catalog data | Decode movie detail, nullable date, genres and paged reads |
-| M2 | C02 Home | Active list with load, empty, failure and safe retry |
-| M2 | C03 search | Paged title search resets on query change and ignores stale results |
-| M2 | C04 movie detail | Show actual fields and emit movieId for schedules |
-| M2 | C05 showtime data | Decode array/detail, apply cinema-date filters and compare start instants |
-| M2 | C06 showtime selection | Display future scheduled shows and emit showtimeId |
-| M2 | C07 handoff | Demonstrate guest browsing, paging, empty dates and ID callbacks |
-| M3 · feature/booking-tickets | B01 inventory data | Read a known screening directly, decode available Standard and VIP seats |
-| M3 | B02 selection | Distinct available IDs, restored inventory validation and integer estimate |
-| M3 | B03 checkout | One deliberate submission, graph state survives navigation |
-| M3 | B04 payment and recovery | Simulate failure, resolve stale seats and reconcile a lost response |
-| M3 | B05 confirmation | Server ticket prices/total and bookingId reach detail |
-| M3 | B06 history | Owned paged results, search and empty states |
-| M3 | B07 detail | Owned booking, tickets and payment/refund rows; handle 403/404 |
-| M3 | B08 cancellation | Confirm once, respect server cutoff and refresh refund and inventory |
-| M3 | B09 handoff | Demonstrate success, contention, failure, unknown outcome and ownership cases |
+| M1 · feature/integration | I01 - Team Setup & Onboarding | Remote branches, reproducible setup, dated fixtures, build and smoke results |
+| M1 | I02 - Integration Contracts | Reviewed ownership, endpoint shapes, callbacks, draft and UI conventions |
+| M1 | I03 - Feature Code Review | Review M2 and M3 code and tests against the integration contracts and resolve review findings |
+| M1 | I04 - Navigation & Dependency Integration | Wire both features into AppContainer and the navigation shell. Verify ID handoffs, graph-scoped checkout and Customer route guards |
+| M1 | I05 - UI/UX Consistency | Check both feature flows against shared controls, themes, spacing, accessibility and date/currency formatting |
+| M1 | I06 - End-to-End System Testing | Run the full Customer journey, session reset, payment failure, network recovery and cancellation cases on the combined build |
+| M1 | I07 - Project Documentation | Update setup, architecture, API references and test evidence for the integrated revision |
+| M1 | I08 - Release & Demo | Identify the verified release revision, prepare the demo build and rehearse the Customer journey with fresh fixtures |
+| M2 · feature/movie-catalog | C01 - Movie Data Layer | Decode movie detail, nullable date, genres and paged reads |
+| M2 | C02 - Home & Movie List | Active list with load, empty, failure and safe retry |
+| M2 | C03 - Movie Search | Paged title search resets on query change and ignores stale results |
+| M2 | C04 - Movie Detail | Show actual fields and emit movieId for schedules |
+| M2 | C05 - Showtime Data Layer | Decode array/detail, apply cinema-date filters and compare start instants |
+| M2 | C06 - Showtime Selection | Display future scheduled shows and emit showtimeId |
+| M2 | C07 - Catalog Testing & Handoff | Demonstrate guest browsing, paging, empty dates and ID callbacks |
+| M3 · feature/booking-tickets | B01 - Booking Data Layer | Deliver all seat, booking, ticket, history, detail and cancellation DTOs, Retrofit API interfaces and repository functions. Use SessionManager for inventory, create booking, paged history, detail and cancellation |
+| M3 | B02 - Seat Selection | Distinct available IDs, restored inventory validation and integer estimate |
+| M3 | B03 - Booking State & Checkout | Keep the draft in the booking graph, revalidate restored selections and show the checkout estimate |
+| M3 | B04 - Booking Transaction | Submit once, display the server result, handle simulated failure and stale seats, and reconcile a lost response |
+| M3 | B05 - Booking Success | Server ticket prices/total and bookingId reach detail |
+| M3 | B06 - My Tickets & Booking History | Owned paged results, search and empty states |
+| M3 | B07 - Ticket Detail | Owned booking, tickets and payment/refund rows; handle 403/404 |
+| M3 | B08 - Cancellation & Refund | Confirm once, respect server cutoff and refresh refund and inventory |
+| M3 | B09 - Booking Testing | Demonstrate success, contention, failure, unknown outcome and ownership cases |
 
 M1 reviews feature handoffs and integrates shared files on feature/integration. Review the combined build before merging to main. Use buffer time for failed mandatory cases and rerun the affected journey against future screenings. Room favorites remain optional after acceptance.
 

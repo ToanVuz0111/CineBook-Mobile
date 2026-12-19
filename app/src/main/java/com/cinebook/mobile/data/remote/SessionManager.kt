@@ -43,7 +43,7 @@ class SessionManager(private val client: ApiClient) {
         try { return block() } catch (failure: NetworkFailure) {
             client.csrf = null
             if ((failure.error as? NetworkError.Http)?.status == 403 && identity.value != null) {
-                try { mutableIdentity.value = client.body(auth.me()) } catch (probe: NetworkFailure) {
+                try { acceptCustomer(client.body(auth.me())) } catch (probe: NetworkFailure) {
                     val error = probe.error as? NetworkError.Http
                     if (error?.status == 401 && error.body?.code == "AUTHENTICATION_REQUIRED") clear()
                     // Preserve the original write failure; the probe never repeats it.
@@ -66,14 +66,39 @@ class SessionManager(private val client: ApiClient) {
     suspend fun health() = read { service(HealthApi::class.java).health() }
     suspend fun register(request: RegisterRequest) = write { auth.register(request) }
     suspend fun login(request: LoginRequest) = transaction {
-        protectedWrite { client.body(auth.login(request)) }.also {
-            client.csrf = null
-            mutableIdentity.value = it
+        val actor = try {
+            protectedWrite { client.body(auth.login(request)) }
+        } catch (failure: NetworkFailure) {
+            // An incomplete response may already have rotated the server session.
+            if (failure.error !is NetworkError.Http || failure.error.status >= 500) clear()
+            throw failure
         }
+        client.csrf = null
+        acceptCustomer(actor)
     }
-    suspend fun me() = transaction { client.body(auth.me()).also { mutableIdentity.value = it } }
+
+    private fun acceptCustomer(actor: IdentityDto): IdentityDto {
+        if ("CUSTOMER" !in actor.roles) {
+            // Never publish the web identity. Detach the previous identity before
+            // cleanup so a denied logout cannot trigger another identity probe.
+            mutableIdentity.value = null
+            try {
+                protectedWrite { client.execute(auth.logout()) }
+            } catch (failure: NetworkFailure) {
+                throw WebOnlyAccount(logoutConfirmed = false)
+            } finally {
+                clear()
+            }
+            throw WebOnlyAccount(logoutConfirmed = true)
+        }
+        mutableIdentity.value = actor
+        return actor
+    }
+    suspend fun me() = transaction { acceptCustomer(client.body(auth.me())) }
     suspend fun logout() = transaction {
         protectedWrite { client.execute(auth.logout()) }
         clear()
     }
 }
+
+class WebOnlyAccount(val logoutConfirmed: Boolean) : Exception("Web-only account")

@@ -2,7 +2,7 @@ package com.cinebook.mobile.ui.components
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -53,9 +53,15 @@ fun ConfirmDialog(title: String, message: String, confirmLabel: String, onConfir
 
 @Composable
 fun CineBookFormField(label: String, value: String, onChange: (String) -> Unit,
-                      modifier: Modifier = Modifier, secret: Boolean = false, error: String? = null) {
+                      modifier: Modifier = Modifier, secret: Boolean = false, error: String? = null,
+                      enabled: Boolean = true) {
+    var visible by remember { mutableStateOf(false) }
     OutlinedTextField(value, onChange, modifier = modifier, singleLine = true, label = { Text(label) },
         isError = error != null, supportingText = error?.let { { Text(it) } },
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
-        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None)
+        enabled = enabled,
+        trailingIcon = if (secret) ({
+            TextButton(onClick = { visible = !visible }) { Text(if (visible) "Hide" else "Show") }
+        }) else null,
+        visualTransformation = if (secret && !visible) PasswordVisualTransformation() else VisualTransformation.None)
 }

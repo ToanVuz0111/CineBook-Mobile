@@ -8,6 +8,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
@@ -16,6 +19,8 @@ import com.cinebook.mobile.R
 import com.cinebook.mobile.data.local.ThemeMode
 import com.cinebook.mobile.di.AppContainer
 import com.cinebook.mobile.ui.components.*
+import com.cinebook.mobile.ui.auth.*
+import com.cinebook.mobile.ui.profile.*
 import com.cinebook.mobile.ui.theme.CinemaSpacing
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -26,7 +31,7 @@ private fun idArgument(name: String) = listOf(navArgument(name) { type = NavType
 
 @Composable
 fun CineBookShell(container: AppContainer, mode: ThemeMode) {
-    val identity by container.session.identity.collectAsStateWithLifecycle()
+    val identity by container.auth.identity.collectAsStateWithLifecycle()
     val customer = identity?.takeIf { "CUSTOMER" in it.roles }
     // A different actor gets a new controller and new graph-scoped state.
     key(customer?.userId) {
@@ -80,15 +85,47 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
                         Destination.Success, Destination.Ticket -> idArgument("bookingId")
                         else -> emptyList()
                     }
-                    composable(dest.route, arguments = args) {
+                    composable(dest.route, arguments = args) { destinationEntry ->
                         Gate(dest, customer != null, onLogin = {
                             nav.navigate(Destination.Login.route) { popUpTo(Destination.Home.route); launchSingleTop = true }
                         }) {
-                            Placeholder(dest) {
-                                if (dest == Destination.Login)
-                                    TextButton(onClick = { nav.navigate(Destination.Register.route) { launchSingleTop = true } }) {
-                                        Text("Register")
+                            when (dest) {
+                                Destination.Login -> {
+                                    val model = viewModel<LoginViewModel>(factory = viewModelFactory {
+                                        initializer { LoginViewModel(container.auth) }
+                                    })
+                                    val state by model.state.collectAsStateWithLifecycle()
+                                    val registered by destinationEntry.savedStateHandle
+                                        .getStateFlow("registered", false).collectAsStateWithLifecycle()
+                                    LoginScreen(state, registered, model::login) {
+                                        nav.navigate(Destination.Register.route) { launchSingleTop = true }
                                     }
+                                }
+                                Destination.Register -> {
+                                    val model = viewModel<RegisterViewModel>(factory = viewModelFactory {
+                                        initializer { RegisterViewModel(container.auth) }
+                                    })
+                                    val state by model.state.collectAsStateWithLifecycle()
+                                    LaunchedEffect(state.complete) {
+                                        if (state.complete) {
+                                            nav.navigate(Destination.Login.route) {
+                                                popUpTo(Destination.Home.route)
+                                                launchSingleTop = true
+                                            }
+                                            nav.currentBackStackEntry?.savedStateHandle?.set("registered", true)
+                                        }
+                                    }
+                                    RegisterScreen(state, model::register)
+                                }
+                                Destination.Profile -> {
+                                    val model = viewModel<ProfileViewModel>(factory = viewModelFactory {
+                                        initializer { ProfileViewModel(container.auth, container.preferences) }
+                                    })
+                                    val state by model.state.collectAsStateWithLifecycle()
+                                    val actor by model.identity.collectAsStateWithLifecycle()
+                                    ProfileScreen(state, actor, mode, model::appearance, model::refresh, model::logout)
+                                }
+                                else -> Placeholder(dest)
                             }
                         }
                     }

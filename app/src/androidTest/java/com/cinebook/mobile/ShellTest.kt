@@ -14,7 +14,8 @@ import org.junit.Rule
 import org.junit.Test
 
 class ShellTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val localServer = LocalServerPermissionRule()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
 
     @Test fun guestTicketsOpenLoginAndBackReturnsHome() {
         rule.onNodeWithText("My Tickets").performClick()

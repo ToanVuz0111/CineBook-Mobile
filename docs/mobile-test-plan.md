@@ -21,6 +21,18 @@ These are planned checks. F01 inspected source and existing test assets. Record 
 
 ## Execution and evidence
 
+### F05 Customer authentication checkpoint
+
+On Pixel 6 API 37 the opt-in isolatedCustomerJourney instrumentation test passed through the actual forms. Both host health endpoints returned HTTP 200. Before submitting registration, the Android test checked its local network permission, read health through the shared client, and required a connected database named CineBook_Mobile_Test. Registration showed the success message while signed out. Login returned to Home. Profile fetched the Customer username, ID and role. Confirmed logout cleared the session; opening Profile again led to Login and Back returned to guest Home.
+
+To repeat, start the local Spring backend with its runtime environment pointing at CineBook_Mobile_Test and run the following command. On API 37 the test rule grants the debug app's local network permission before Activity launch, including after a Gradle reinstall. Normal app launches use the system permission dialog.
+
+```powershell
+.\gradlew.bat connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.checkHealth=true" "-Pandroid.testInstrumentationRunnerArguments.verifyIsolatedAuth=true"
+```
+
+Each opt-in run creates a disposable Customer and leaves that registration in the isolated database. Credentials are generated in memory. Regular runs skip the live journey. JVM tests use a local HTTP fixture for rotation, fresh CSRF, empty logout, invalid credentials, unsupported roles with successful and failed server logout, ambiguous responses and confirmed expiry. Form tests cover UTF-8 limits, confirmation, validation, duplicate submission and server field errors. Web-only roles and expired sessions were exercised with fixtures.
+
 Use JVM tests for ViewModel state, validation, JSON/error mapping and time boundaries. Use HTTP client tests with scripted responses for cookie rotation, CSRF, empty logout bodies and ambiguous checkout. Run `.\gradlew.bat :app:connectedDebugAndroidTest` with a device for Compose navigation, rotation and theme checks once those tests exist. The two current Android example tests cover only template behavior.
 
 The existing backend suite covers auth/security, movie/showtime, booking API/service and opt-in SQL integration. SQL scripts cover schema integrity, scheduling, booking/refund and two-session seat contention. Use their documented target databases and flags. A skipped DB suite needs a separate recorded SQL verification. [Backend tests](../backend/src/test/java/com/cinebook) · [Database tests](../database/tests) · [Historical backend report](test-report.md)

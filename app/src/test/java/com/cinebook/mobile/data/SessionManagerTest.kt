@@ -52,6 +52,60 @@ class SessionManagerTest {
     }
     @After fun stop() { server.stop(0) }
 
+    @Test fun webOnlyLoginEndsSessionAndForgetsCookieEvenIfLogoutFails() = runBlocking {
+        server.removeContext("/auth/login")
+        val logouts = AtomicInteger()
+        for ((role, status) in listOf("STAFF" to 204, "ADMIN" to 503)) {
+            server.createContext("/auth/login") { ex ->
+                ex.responseHeaders.add("Set-Cookie", "JSESSIONID=web; Path=/")
+                ex.reply(200, identity.replace("CUSTOMER", role))
+            }
+            server.createContext("/auth/logout") { ex ->
+                if (ex.requestHeaders.getFirst("Cookie") == "JSESSIONID=web" &&
+                    ex.requestHeaders.getFirst("X-Fixture") == "t${tokens.get()}") logouts.incrementAndGet()
+                if (status == 204) { ex.sendResponseHeaders(204, -1); ex.close() } else ex.reply(status, "{}")
+            }
+            try { session.login(LoginRequest("fixture", "fixture")); fail() } catch (failure: WebOnlyAccount) {
+                assertEquals(status == 204, failure.logoutConfirmed)
+            }
+            assertNull(session.identity.value)
+            server.createContext("/health") { ex ->
+                if (ex.requestHeaders.getFirst("Cookie") == null) ex.reply(200, ok) else ex.reply(403, "{}")
+            }
+            assertEquals("UP", session.health().status)
+            server.removeContext("/health")
+            server.removeContext("/auth/login")
+            server.removeContext("/auth/logout")
+        }
+        assertEquals(2, logouts.get())
+        assertEquals(4, tokens.get())
+    }
+
+    @Test fun ambiguousLogoutIsNotReplayedAndMeCanConfirmExpiry() = runBlocking {
+        session.login(LoginRequest("fixture", "fixture"))
+        server.createContext("/auth/logout") { writes.incrementAndGet(); it.close() }
+        failure { session.logout() }
+        assertEquals(1, writes.get())
+        assertNotNull(session.identity.value)
+        server.createContext("/auth/me") { it.reply(401, """{"code":"AUTHENTICATION_REQUIRED","message":"expired"}""") }
+        failure { session.me() }
+        assertNull(session.identity.value)
+    }
+
+    @Test fun incompleteLoginResponseDiscardsRotatedCookie() = runBlocking {
+        server.removeContext("/auth/login")
+        server.createContext("/auth/login") {
+            it.responseHeaders.add("Set-Cookie", "JSESSIONID=unknown; Path=/")
+            it.reply(200, "{}")
+        }
+        assertEquals(NetworkError.InvalidResponse, failure { session.login(LoginRequest("fixture", "fixture")) })
+        assertNull(session.identity.value)
+        server.createContext("/health") {
+            if (it.requestHeaders.getFirst("Cookie") == null) it.reply(200, ok) else it.reply(403, "{}")
+        }
+        assertEquals("UP", session.health().status)
+    }
+
     @Test fun registrationUsesAnonymousCsrfAndDoesNotSignIn() = runBlocking {
         server.createContext("/auth/register") { ex ->
             if (ex.requestHeaders.getFirst("Cookie") == "JSESSIONID=anon" &&

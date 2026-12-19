@@ -104,6 +104,12 @@ M3's graph-scoped ViewModel owns the simulated payment choice and checkout state
 
 The shell guards every Customer destination and redirects a guest to Login. It recreates the controller at Customer identity changes, returning to Home and discarding private back stacks and drafts. The server remains responsible for authorization. Only Home, My Tickets and Profile display bottom navigation. Tabs use single-top navigation and save/restore their stacks. F05 supplies login and role feedback, including ending mobile sessions for web-only roles.
 
+### F05 authentication and profile
+
+The container injects its single SessionManager into AuthRepository. Login, Register and Profile use destination-scoped Lifecycle ViewModels. The shell observes the repository's session identity and rebuilds its navigation controller when the Customer changes. Registration returns to Login with a success message. Password fields keep their contents in composition memory and are cleared when the form leaves composition or the Activity is recreated.
+
+SessionManager checks the returned roles while it still owns the session mutex. A web-only identity is never published. The manager attempts logout with fresh CSRF and clears local cookies and identity even if the server cannot confirm logout. An ambiguous login discards local credentials. An unconfirmed Customer logout reports an error and offers a read-only session check through me. A confirmed expiry clears private navigation. Profile displays only the verified userId, username and roles, and writes appearance changes through PreferencesRepository.
+
 ### Appearance and controls
 
 PreferencesRepository stores one appearance selection in Preferences DataStore. Dark is the initial and unknown-value fallback. System follows the device. Appearance in the shell applies the choice across all routes. Use MaterialTheme.colorScheme, typography and shapes, with CinemaSpacing for 8 dp gaps, 16 dp groups, 24 dp screen padding and 48 dp touch targets. The shared ui/components package supplies CineBookTopAppBar, PrimaryButton, LoadingContent, ErrorContent, EmptyContent, ConfirmDialog and CineBookFormField with a masked password option. Wire retry only to repeatable reads.

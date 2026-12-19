@@ -17,3 +17,7 @@ Use local settings for machine paths and secrets. Keep credentials, cookies, CSR
 Use the version catalog for dependency changes. M1 maintains CineBookApplication, AppContainer, the shared Moshi DTOs in data/model, NetworkError in data/remote, preferences in data/local and the navigation graph. M2 and M3 own their respective wire types, API interfaces and repositories within the shared data package structure, and their feature ViewModels and presentation state under ui. Keep amounts in integer VND and convert ISO timestamps to cinema time only for display.
 
 Use constructor injection and Lifecycle ViewModel factories. Expose immutable StateFlow from feature ViewModels, collect at the route with collectAsStateWithLifecycle and pass callbacks down. Use the package map and load/empty/error conventions in the architecture guide. F04 owns Retrofit construction, the cookie jar and CSRF lifecycle. Commits and pushes require an explicit request.
+
+## F04 shared entry points
+
+Inject AppContainer.session into feature repositories. Create Retrofit interface calls inside SessionManager.read or SessionManager.write. M1 registers graph destinations and factories, M2 supplies browsing screens and M3 supplies booking and ticket screens. Use the shared Material components, theme roles and CinemaSpacing. The route and booking draft contracts and request examples are in [the architecture guide](docs/mobile-architecture.md#f04-feature-integration).

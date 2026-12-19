@@ -10,7 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SharedDtosTest {
-    private val moshi = AppContainer(null).moshi
+    private val moshi = AppContainer.createMoshi()
 
     @Test
     fun errorsSupportBothBackendEnvelopes() {

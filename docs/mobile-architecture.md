@@ -27,13 +27,13 @@ One activity and one Gradle module serve the app. Under `com.cinebook.mobile`, u
 | Package | Responsibility |
 | --- | --- |
 | data/model | Wire DTOs. M1 owns SharedDtos. M2 adds movie/showtime DTOs and M3 adds inventory/booking/ticket DTOs. |
-| data/remote, data/repository | M1 owns shared errors and the future session client. Each feature owner supplies their own Retrofit interface and suspend repository functions. |
+| data/remote, data/repository | M1 owns shared errors and the session client. Each feature owner supplies their own Retrofit interface and suspend repository functions. |
 | data/local, di | M1 owns preferences and application-scoped dependency construction. |
 | ui/auth, ui/profile, ui/components, ui/theme, navigation | M1 owns auth/profile, reusable UI, theme and the navigation graph. |
 | ui/home, ui/movie, ui/showtime | M2 owns browsing, search, movie detail and showtime selection. |
 | ui/booking, ui/tickets | M3 owns inventory, checkout, confirmation, history, detail and cancellation. |
 
-The manifest registers CineBookApplication. Its lazy AppContainer owns the configured API base URL and one Moshi instance with KotlinJsonAdapterFactory. F04 can construct the Retrofit converter with this Moshi instance and share one session-aware client. At a navigation destination, use the Lifecycle `viewModelFactory { initializer { … } }` API to pass dependencies from the container into a ViewModel constructor. Give screen composables state and event callbacks. Keep Activity and View references out of the container and ViewModels.
+The manifest registers CineBookApplication. Its lazy AppContainer owns the configured API base URL and one Moshi instance with KotlinJsonAdapterFactory. ApiClient uses that Moshi instance for the Retrofit converter and shares its session-aware client across features. At a navigation destination, use the Lifecycle `viewModelFactory { initializer { … } }` API to pass dependencies from the container into a ViewModel constructor. Give screen composables state and event callbacks. Keep Activity and View references out of the container and ViewModels.
 
 Compose screen → ViewModel → feature repository → Retrofit → shared OkHttp client → Spring MVC → JDBC → SQL Server. Use suspend functions for requests. Each ViewModel launches work in viewModelScope and exposes immutable StateFlow for rendering with lifecycle-aware collection. Screen callbacks express user actions. The application container constructs shared dependencies once and supplies repositories through ViewModel factories.
 
@@ -45,7 +45,7 @@ Navigation Compose passes movieId, showtimeId or bookingId across feature bounda
 
 Declare dependency coordinates and versions in gradle/libs.versions.toml and consume aliases in app/build.gradle.kts. The existing BOM supplies Material 3 and Compose UI tests. The catalog also provides Navigation Compose, Lifecycle ViewModel/Runtime Compose, Android coroutines, Retrofit with its Moshi converter, OkHttp, Preferences DataStore and Coil Compose. Unit tests use JUnit 4. Use Coil when an image source exists. The starter greeting remains the entry screen through F03.
 
-The main manifest grants INTERNET. Debug defaults to `http://10.0.2.2:8080/api/`. Override via the Gradle property `cinebook.debugApiUrl`, for example in the user's Gradle properties. Use a trailing slash. Debug permits HTTP only to the emulator host alias and loopback. For a USB device use `adb reverse tcp:8080 tcp:8080` and `http://127.0.0.1:8080/api/`. For LAN HTTP, add the specific development host to the debug XML and set the debug URL. Release uses the main cleartext-denying XML and accepts an optional HTTPS `cinebook.releaseApiUrl`. The release URL is null until an endpoint is supplied. F04 should handle an unconfigured endpoint before constructing Retrofit.
+The main manifest grants INTERNET. Debug defaults to `http://10.0.2.2:8080/api/`. Override via the Gradle property `cinebook.debugApiUrl`, for example in the user's Gradle properties. Use a trailing slash. Debug permits HTTP only to the emulator host alias and loopback. For a USB device use `adb reverse tcp:8080 tcp:8080` and `http://127.0.0.1:8080/api/`. For LAN HTTP, add the specific development host to the debug XML and set the debug URL. Release uses the main cleartext-denying XML and accepts an optional HTTPS `cinebook.releaseApiUrl`. The release URL is null until an endpoint is supplied. ApiClient defers the missing endpoint error to the first network operation.
 
 ## Session lifecycle
 
@@ -63,3 +63,47 @@ Use the [web client's CSRF flow](../web/js/api.js) and [security configuration](
 - Profile has no persistent full name/email read API. Showtime supplies roomId only. Use the available values instead of invoking management endpoints. Use booking detail for ticket details.
 - Booking creation has no idempotency key. Disable repeat taps and automatic replay of checkout/cancellation. After a lost response, check history/detail and inventory before inviting another attempt.
 - F02 verified the host Customer flow against CineBook_Mobile_Test. In F04 check the database health response from the emulator before any test write. [F02 evidence](mobile-backend-verification.md)
+
+## F04 feature integration
+
+Verified on Pixel 6, Android 17 (API 37), using the default debug URL. Chrome reached GET /api/health. On cold launch the app displayed the system permission dialog for local network access. After selecting Allow, the shared Android client received UP. All four instrumentation tests passed, including guest navigation and theme changes across Activity recreation. The host database health check returned 503 without runtime SQL credentials. Live Android authentication against CineBook_Mobile_Test remains pending.
+
+CineBookApplication owns the application-scoped AppContainer, PreferencesRepository and SessionManager. The session owns one ApiClient backed by the F03 Moshi instance, build-specific URL, Retrofit, OkHttp and origin-scoped memory cookie jar. An unset release URL yields NetworkError.Unconfigured on a request. Home and appearance work offline.
+
+M2 and M3 declare relative paths and Retrofit Call response types on their own interfaces. M1 wires repositories to the container's session. For example, given a catalog API and a booking API, repository entry points look like this:
+
+```kotlin
+suspend fun movie(id: Int) = session.read { service(MovieApi::class.java).detail(id) }
+suspend fun purchase(request: BookingRequest) =
+    session.write { service(BookingApi::class.java).create(request) }
+```
+
+Return a new Call from each lambda. The session executes it on Dispatchers.IO under a coroutine mutex. This serializes reads and writes for the MVP so late responses cannot restore a previous user's cookie. Cancellation while waiting prevents dispatch. An already submitted operation finishes its cookie and identity transition before releasing the lock. Keep checkout disabled while submitting. Reconcile ambiguous purchases and cancellations from history, ticket detail and inventory. The client disables connection retry and redirects and marks write bodies one-shot.
+
+Use session.register, login, me and logout for identity changes and session.health for the public status check. Login stores the returned identity and drops the anonymous token. The next write obtains its own header name and token under the same lock. Logout accepts an empty success and drops all session data. A confirmed AUTHENTICATION_REQUIRED clears identity. INVALID_CREDENTIALS remains form feedback. A failed write discards cached CSRF. For an authenticated write returning 403, a read-only identity check can confirm expiry. The caller receives the original write error. No HTTP request or response logger is installed.
+
+Catch NetworkFailure in the repository or ViewModel. Branch on error type and Http.status / Http.body?.code for field validation, payment failure, unauthorized access, conflicts and availability. The client replaces server prose with neutral messages. Field names support local validation feedback. A malformed error envelope still carries its HTTP status. Connection, timeout, invalid success payload and missing endpoint are distinct states. Allow coroutine cancellation to propagate.
+
+### Destination contracts
+
+| Route | Access and handoff |
+| --- | --- |
+| home | Public Home and entry to M2 browsing |
+| login, register | Public M1 authentication screens |
+| movies/{movieId}, movies/{movieId}/showtimes | Public M2 screens, built with Destination.Movie.withId or Destination.Showtimes.withId |
+| booking/{showtimeId} | Customer graph entered through BookingFlow.start(showtimeId) from M2 |
+| seats, checkout | M3 children of the booking graph. Seats is its start destination |
+| success/{bookingId}, tickets/{bookingId} | Customer M3 screens, built with Destination.Success.withId or Destination.Ticket.withId |
+| tickets, profile | Customer tabs for M3 history and M1 profile |
+
+Use positive Int IDs and NavType.IntType arguments. The existing build has no serialization compiler plugin. All route templates and builders live in navigation/Destination.kt. M1 replaces each placeholder with the owner's route composable and passes navigation callbacks. Owners inject dependencies with Lifecycle ViewModel factories and collect state at the route.
+
+Both booking screens use the parent entry from nav.getBackStackEntry(BookingFlow.route). Its arguments supply showtimeId. M3 stores the selected IDs as an IntArray under BookingFlow.selectedSeatIds in that entry's SavedStateHandle. Revalidate restored IDs against inventory, derive totals from current data and replace the draft graph with Success after confirmation. Leaving the graph discards the draft. Only bookingId travels to Success and Detail.
+
+M3's graph-scoped ViewModel owns the simulated payment choice and checkout state (editing, submitting, confirmed with bookingId, rejected, or outcome unknown). Set submitting before dispatch and accept one submission at a time. Persist an unresolved-submission flag in the parent SavedStateHandle before sending. On restoration or a lost response, enter outcome unknown and reconcile with history and inventory. Clear the flag on a definitive result. Restoring the screen never triggers a purchase.
+
+The shell guards every Customer destination and redirects a guest to Login. It recreates the controller at Customer identity changes, returning to Home and discarding private back stacks and drafts. The server remains responsible for authorization. Only Home, My Tickets and Profile display bottom navigation. Tabs use single-top navigation and save/restore their stacks. F05 supplies login and role feedback, including ending mobile sessions for web-only roles.
+
+### Appearance and controls
+
+PreferencesRepository stores one appearance selection in Preferences DataStore. Dark is the initial and unknown-value fallback. System follows the device. Appearance in the shell applies the choice across all routes. Use MaterialTheme.colorScheme, typography and shapes, with CinemaSpacing for 8 dp gaps, 16 dp groups, 24 dp screen padding and 48 dp touch targets. The shared ui/components package supplies CineBookTopAppBar, PrimaryButton, LoadingContent, ErrorContent, EmptyContent, ConfirmDialog and CineBookFormField with a masked password option. Wire retry only to repeatable reads.

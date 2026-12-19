@@ -16,9 +16,14 @@ Build declarations live in [the version catalog](gradle/libs.versions.toml), [ap
 
 ## Working locally
 
-1. Open the repository root in Android Studio with SDK 37 and the configured Gradle daemon toolchain available. From PowerShell, run `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest`. The current launch target is the template activity.
+The F04 app opens on Home without making a network request. Use Appearance in the top bar to choose Dark (default), Light or System. My Tickets and Profile lead signed-out users to the Login placeholder.
+
+1. Open the repository root in Android Studio with SDK 37 and the configured Gradle daemon toolchain available. From PowerShell, run `.\gradlew.bat assembleDebug testDebugUnitTest lintDebug`. Launch the app on an API 26+ device.
 2. For the API, prepare SQL Server with compatibility level 130 or higher. Follow the ordered schema, seed, procedure and grant instructions for the chosen local database. Supply `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` through local environment settings. [Database setup](database/README.md)
-3. From `backend/`, run `.\mvnw.cmd spring-boot:run` with JDK 25. Check `GET /api/health` on host port 8080 and, under the dev profile, `GET /api/health/database`. The Android emulator will need the host alias `10.0.2.2`, Internet permission and a debug HTTP policy in F02. [Backend guide](README-backend.md)
+3. Set the local JDBC target to CineBook_Mobile_Test. From `backend/`, run `.\mvnw.cmd spring-boot:run` with JDK 25. Check `GET /api/health` on host port 8080 and confirm the database name via `GET /api/health/database` before any test write. Debug uses `http://10.0.2.2:8080/api/` on the emulator. A USB device can use `adb reverse tcp:8080 tcp:8080` and the user Gradle property `cinebook.debugApiUrl=http://127.0.0.1:8080/api/`. [Backend guide](README-backend.md)
+4. Run `.\gradlew.bat connectedDebugAndroidTest` for shell instrumentation. With the backend running, append `"-Pandroid.testInstrumentationRunnerArguments.checkHealth=true"` to exercise read-only health through the Android client.
+
+On an API 37+ emulator using the default debug URL, launch CineBook and choose Allow in the Nearby devices permission dialog before running instrumentation. If previously denied, enable Nearby devices in CineBook's app settings. API 26–36 use the existing Internet permission. [Android local network permission](https://developer.android.com/privacy-and-security/local-network-permission)
 
 ## Mobile development
 

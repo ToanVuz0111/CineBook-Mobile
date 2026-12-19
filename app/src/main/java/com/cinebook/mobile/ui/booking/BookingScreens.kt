@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -104,7 +106,9 @@ fun CheckoutScreen(
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(CinemaSpacing.screen),
+        modifier = Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(CinemaSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(CinemaSpacing.group),
     ) {
         Text("Checkout", style = MaterialTheme.typography.headlineMedium)
@@ -136,7 +140,7 @@ fun CheckoutScreen(
         }
         when (submission) {
             BookingSubmissionState.Ready -> Unit
-            BookingSubmissionState.Submitting -> LoadingContent("Submitting booking…")
+            BookingSubmissionState.Submitting -> LoadingContent("Checking recent bookings and submitting…")
             BookingSubmissionState.Reconciling -> LoadingContent("Checking booking history and seat availability…")
             is BookingSubmissionState.OutcomeUnknown -> {
                 Text(submission.message, color = MaterialTheme.colorScheme.error)

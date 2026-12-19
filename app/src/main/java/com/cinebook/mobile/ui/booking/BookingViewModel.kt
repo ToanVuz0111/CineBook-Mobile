@@ -65,10 +65,10 @@ class BookingViewModel(
         BookingUiState(
             showtimeId = showtimeId,
             paymentOutcome = restoredPaymentOutcome,
-            selectedSeatIds = savedStateHandle.get<IntArray>(BookingFlow.selectedSeatIds)
-                .orEmpty().filter { it > 0 }.toSet(),
+            selectedSeatIds = (savedStateHandle.get<IntArray>(BookingFlow.selectedSeatIds) ?: intArrayOf())
+                .filter { it > 0 }.toSet(),
             submission = when {
-                savedStateHandle[UNRESOLVED_BOOKING] == true ->
+                savedStateHandle.get<Boolean>(UNRESOLVED_BOOKING) == true ->
                     BookingSubmissionState.OutcomeUnknown(
                         "The booking result was interrupted. Check its status before trying again."
                     )
@@ -128,11 +128,33 @@ class BookingViewModel(
 
             val seatIds = selectedSeats.map { it.seatId }.sorted()
             val seatCodes = selectedSeats.map { it.seatCode }.sorted()
+            mutableState.value = current.copy(submission = BookingSubmissionState.Submitting)
+
+            val snapshotStartedAt = Instant.now()
+            val preSubmissionBookingIds = try {
+                captureRecentBookingIds(snapshotStartedAt)
+            } catch (failure: NetworkFailure) {
+                mutableState.value = mutableState.value.copy(
+                    submission = BookingSubmissionState.Rejected(
+                        "${failure.error.toUserMessage()} No booking was sent because recent bookings could not be checked."
+                    )
+                )
+                return@withLock
+            } catch (failure: DateTimeParseException) {
+                mutableState.value = mutableState.value.copy(
+                    submission = BookingSubmissionState.Rejected(
+                        "Booking history returned an invalid timestamp. No booking was sent; try again later."
+                    )
+                )
+                return@withLock
+            }
+
             savedStateHandle[BookingFlow.selectedSeatIds] = seatIds.toIntArray()
             savedStateHandle[PENDING_SEAT_CODES] = seatCodes.toTypedArray()
             savedStateHandle[ATTEMPT_STARTED_AT] = System.currentTimeMillis()
+            savedStateHandle[PRE_SUBMISSION_BOOKING_IDS] = preSubmissionBookingIds
+            savedStateHandle[PRE_SUBMISSION_SNAPSHOT_CAPTURED] = true
             savedStateHandle[UNRESOLVED_BOOKING] = true
-            mutableState.value = current.copy(submission = BookingSubmissionState.Submitting)
 
             try {
                 val booking = repository.create(
@@ -171,7 +193,12 @@ class BookingViewModel(
                 val pendingCodes = savedStateHandle.get<Array<String>>(PENDING_SEAT_CODES)
                     ?.toSet().orEmpty()
                 val startedAtMillis = savedStateHandle.get<Long>(ATTEMPT_STARTED_AT)
-                if (pendingCodes.isEmpty() || startedAtMillis == null) {
+                val preSubmissionBookingIds =
+                    savedStateHandle.get<IntArray>(PRE_SUBMISSION_BOOKING_IDS)?.toSet()
+                if (pendingCodes.isEmpty() || startedAtMillis == null ||
+                    savedStateHandle.get<Boolean>(PRE_SUBMISSION_SNAPSHOT_CAPTURED) != true ||
+                    preSubmissionBookingIds == null
+                ) {
                     remainUnknown("The saved booking details are incomplete. Do not submit another booking.")
                     return@withLock
                 }
@@ -186,11 +213,18 @@ class BookingViewModel(
                     history.items
                         .asSequence()
                         .filter { it.showtimeId == showtimeId }
+                        .filter { it.bookingId !in preSubmissionBookingIds }
                         .filter { parseInstant(it.bookedUtc) >= attemptStartedAt.minus(CLOCK_SKEW_TOLERANCE) }
                         .forEach { candidate ->
+                            if (candidate.status != CONFIRMED_STATUS) return@forEach
                             val detail = repository.detail(candidate.bookingId)
                             val ticketCodes = detail.tickets.map { it.seatCode }.sorted()
-                            if (ticketCodes.size == pendingCodes.size && ticketCodes.toSet() == pendingCodes) {
+                            if (detail.booking.bookingId == candidate.bookingId &&
+                                detail.booking.showtimeId == showtimeId &&
+                                detail.booking.status == CONFIRMED_STATUS &&
+                                ticketCodes.size == pendingCodes.size &&
+                                ticketCodes.toSet() == pendingCodes
+                            ) {
                                 candidateDetails += detail
                             }
                         }
@@ -223,23 +257,12 @@ class BookingViewModel(
                 applyInventory(inventory, revalidateSelection = false)
                 val availableCodes = inventory.seats.filter { it.available }.map { it.seatCode }.toSet()
                 if (pendingCodes.all { it in availableCodes }) {
-                    clearPendingSubmission()
-                    val restoredIds = inventory.seats
-                        .filter { it.available && it.seatCode in pendingCodes }
-                        .map { it.seatId }
-                        .toSet()
-                    persistSelection(restoredIds)
-                    mutableState.value = mutableState.value.copy(
-                        selectedSeatIds = restoredIds,
-                        estimatedTotal = estimate(inventory.seats, restoredIds),
-                        submission = BookingSubmissionState.Rejected(
-                            "No matching booking was found and the seats are currently available. Review the refreshed selection before confirming again."
-                        ),
-                        selectionMessage = null,
+                    remainUnknown(
+                        "No new confirmed booking was found and the seats are currently available, but that does not prove the request has finished. Keep this booking unresolved and check again later; do not submit another booking."
                     )
                 } else {
                     remainUnknown(
-                        "No matching booking was found, but one or more seats are no longer available. Review history or contact support; do not resubmit."
+                        "No new confirmed booking was found and one or more seats are unavailable. Keep this booking unresolved and check again later; do not resubmit."
                     )
                 }
             } catch (failure: NetworkFailure) {
@@ -250,6 +273,27 @@ class BookingViewModel(
                 remainUnknown("Booking history returned an invalid timestamp. The outcome remains unknown.")
             }
         }
+    }
+
+    private suspend fun captureRecentBookingIds(before: Instant): IntArray {
+        val cutoff = before.minus(CLOCK_SKEW_TOLERANCE)
+        val ids = mutableSetOf<Int>()
+        var page = 0
+        do {
+            val history = repository.history(page, HISTORY_PAGE_SIZE)
+            var olderEntryFound = false
+            history.items.forEach { booking ->
+                val bookedAt = parseInstant(booking.bookedUtc)
+                if (bookedAt.isBefore(cutoff)) {
+                    olderEntryFound = true
+                } else if (booking.showtimeId == showtimeId) {
+                    ids += booking.bookingId
+                }
+            }
+            page++
+            if (olderEntryFound || page.toLong() >= history.totalPages) break
+        } while (true)
+        return ids.sorted().toIntArray()
     }
 
     private suspend fun loadInventory() {
@@ -284,13 +328,16 @@ class BookingViewModel(
         savedStateHandle[UNRESOLVED_BOOKING] = false
         savedStateHandle.remove<Array<String>>(PENDING_SEAT_CODES)
         savedStateHandle.remove<Long>(ATTEMPT_STARTED_AT)
+        savedStateHandle.remove<IntArray>(PRE_SUBMISSION_BOOKING_IDS)
+        savedStateHandle.remove<Boolean>(PRE_SUBMISSION_SNAPSHOT_CAPTURED)
     }
 
     private fun clearPendingSubmission() {
         savedStateHandle[UNRESOLVED_BOOKING] = false
         savedStateHandle.remove<Array<String>>(PENDING_SEAT_CODES)
         savedStateHandle.remove<Long>(ATTEMPT_STARTED_AT)
-        savedStateHandle.remove<String>(PAYMENT_OUTCOME)
+        savedStateHandle.remove<IntArray>(PRE_SUBMISSION_BOOKING_IDS)
+        savedStateHandle.remove<Boolean>(PRE_SUBMISSION_SNAPSHOT_CAPTURED)
     }
 
     private fun persistSelection(selected: Set<Int>) {
@@ -351,6 +398,9 @@ class BookingViewModel(
         const val ATTEMPT_STARTED_AT = "pendingBookingAttemptStartedAt"
         const val CONFIRMED_BOOKING_ID = "confirmedBookingId"
         const val PAYMENT_OUTCOME = "bookingPaymentOutcome"
+        const val PRE_SUBMISSION_BOOKING_IDS = "preSubmissionBookingIds"
+        const val PRE_SUBMISSION_SNAPSHOT_CAPTURED = "preSubmissionSnapshotCaptured"
+        const val CONFIRMED_STATUS = "CONFIRMED"
         const val HISTORY_PAGE_SIZE = 100
         val CLOCK_SKEW_TOLERANCE: Duration = Duration.ofMinutes(5)
         val AMBIGUOUS_CLIENT_STATUSES = setOf(408, 425, 429, 499)

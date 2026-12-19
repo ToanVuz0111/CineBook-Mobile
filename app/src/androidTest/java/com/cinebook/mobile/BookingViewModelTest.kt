@@ -22,6 +22,7 @@ import com.cinebook.mobile.ui.booking.BookingViewModel
 import com.cinebook.mobile.ui.booking.InventoryState
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -106,7 +107,7 @@ class BookingViewModelTest {
     }
 
     @Test
-    fun restoredUnknownOutcomeDoesNotResubmitAndNeedsSuccessfulReconciliation() {
+    fun restoredUnknownOutcomeWithoutBaselineEvidenceStaysUnknown() {
         val repository = FakeBookingDataSource(availableSeatInventory())
         val handle = SavedStateHandle(
             mapOf(
@@ -121,18 +122,32 @@ class BookingViewModelTest {
         await { viewModel.state.value.inventory is InventoryState.Content }
 
         assertTrue(viewModel.state.value.submission is BookingSubmissionState.OutcomeUnknown)
-        onMain {
-            viewModel.submitBooking()
-            viewModel.reconcileUnknownOutcome()
-        }
-        await { viewModel.state.value.submission is BookingSubmissionState.Rejected }
+        onMain { viewModel.reconcileUnknownOutcome() }
+        instrumentation.waitForIdleSync()
+        assertTrue(viewModel.state.value.submission is BookingSubmissionState.OutcomeUnknown)
+        assertEquals(0, repository.historyCalls.get())
         assertEquals(0, repository.createCalls.get())
-        assertFalse(handle.get<Boolean>("bookingSubmissionUnresolved") ?: true)
+        assertTrue(handle.get<Boolean>("bookingSubmissionUnresolved") == true)
+    }
 
-        repository.createAction = { confirmationResponse() }
+    @Test
+    fun emptyHistoryAndAvailableSeatsDoNotClearUnknownOutcome() {
+        val repository = FakeBookingDataSource(availableSeatInventory())
+        val handle = unresolvedState(preSubmissionBookingIds = intArrayOf())
+        val viewModel = createViewModel(handle, repository)
+        await { viewModel.state.value.inventory is InventoryState.Content }
+
+        onMain { viewModel.reconcileUnknownOutcome() }
+        await {
+            val submission = viewModel.state.value.submission
+            submission is BookingSubmissionState.OutcomeUnknown &&
+                submission.message.contains("does not prove")
+        }
+        assertTrue(handle.get<Boolean>("bookingSubmissionUnresolved") == true)
+        assertEquals(1, repository.historyCalls.get())
         onMain { viewModel.submitBooking() }
-        await { viewModel.state.value.submission is BookingSubmissionState.Confirmed }
-        assertEquals(1, repository.createCalls.get())
+        instrumentation.waitForIdleSync()
+        assertEquals(0, repository.createCalls.get())
     }
 
     @Test
@@ -163,6 +178,8 @@ class BookingViewModelTest {
                 "bookingSubmissionUnresolved" to true,
                 "pendingBookingSeatCodes" to arrayOf("A01"),
                 "pendingBookingAttemptStartedAt" to System.currentTimeMillis(),
+                "preSubmissionBookingIds" to intArrayOf(),
+                "preSubmissionSnapshotCaptured" to true,
             )
         )
         val viewModel = createViewModel(handle, repository)
@@ -171,7 +188,7 @@ class BookingViewModelTest {
         await {
             val submission = viewModel.state.value.submission
             submission is BookingSubmissionState.OutcomeUnknown &&
-                submission.message.contains("no longer available")
+                submission.message.contains("seats are unavailable")
         }
         assertTrue(handle.get<Boolean>("bookingSubmissionUnresolved") == true)
         onMain { viewModel.submitBooking() }
@@ -181,24 +198,13 @@ class BookingViewModelTest {
 
     @Test
     fun ambiguousWriteIsNotReplayedAndMatchingHistoryConfirmsIt() {
-        val now = Instant.now().toString()
-        val summary = BookingSummaryDto(
-            bookingId = 701,
-            showtimeId = 12,
-            movieTitle = "Inception",
-            startTime = "2026-12-20T10:00:00Z",
-            bookedUtc = now,
-            status = "CONFIRMED",
-            totalAmount = 75_000,
-        )
+        val summary = bookingSummary(701, "CONFIRMED")
         val repository = FakeBookingDataSource(availableSeatInventory()).apply {
             createAction = { throw NetworkFailure(NetworkError.Connection) }
-            historyItems = listOf(summary)
-            detailResult = BookingDetailDto(
-                summary,
-                listOf(com.cinebook.mobile.data.model.TicketDto(91, "A01", 75_000)),
-                emptyList(),
-            )
+            historyAction = { _, _, call ->
+                if (call == 1) emptyList() else listOf(summary)
+            }
+            detailResults[summary.bookingId] = bookingDetail(summary)
         }
         val handle = savedState()
         val viewModel = createViewModel(handle, repository)
@@ -222,6 +228,162 @@ class BookingViewModelTest {
     }
 
     @Test
+    fun cancelledBookingWithMatchingSeatsDoesNotResolveCurrentAttempt() {
+        val cancelled = bookingSummary(702, "CANCELLED")
+        val repository = FakeBookingDataSource(availableSeatInventory()).apply {
+            createAction = { throw NetworkFailure(NetworkError.Connection) }
+            historyAction = { _, _, call ->
+                if (call == 1) emptyList() else listOf(cancelled)
+            }
+            detailResults[cancelled.bookingId] = bookingDetail(cancelled)
+        }
+        val handle = savedState()
+        val viewModel = createViewModel(handle, repository)
+        await { viewModel.state.value.inventory is InventoryState.Content }
+        onMain {
+            viewModel.toggleSeat(7)
+            viewModel.submitBooking()
+        }
+        await { viewModel.state.value.submission is BookingSubmissionState.OutcomeUnknown }
+
+        onMain { viewModel.reconcileUnknownOutcome() }
+        await {
+            val submission = viewModel.state.value.submission
+            submission is BookingSubmissionState.OutcomeUnknown &&
+                submission.message.contains("does not prove")
+        }
+        assertTrue(handle.get<Boolean>("bookingSubmissionUnresolved") == true)
+        assertEquals(0, repository.detailCalls.get())
+        assertEquals(1, repository.createCalls.get())
+    }
+
+    @Test
+    fun preexistingBookingWithinClockSkewWindowIsNotMatchedToCurrentAttempt() {
+        val previous = bookingSummary(
+            bookingId = 703,
+            status = "CONFIRMED",
+            bookedUtc = Instant.now().minusSeconds(120).toString(),
+        )
+        val repository = FakeBookingDataSource(availableSeatInventory()).apply {
+            createAction = { throw NetworkFailure(NetworkError.Connection) }
+            historyItems = listOf(previous)
+            detailResults[previous.bookingId] = bookingDetail(previous)
+        }
+        val handle = savedState()
+        val viewModel = createViewModel(handle, repository)
+        await { viewModel.state.value.inventory is InventoryState.Content }
+        onMain {
+            viewModel.toggleSeat(7)
+            viewModel.submitBooking()
+        }
+        await { viewModel.state.value.submission is BookingSubmissionState.OutcomeUnknown }
+
+        onMain { viewModel.reconcileUnknownOutcome() }
+        await {
+            val submission = viewModel.state.value.submission
+            submission is BookingSubmissionState.OutcomeUnknown &&
+                submission.message.contains("does not prove")
+        }
+        assertTrue(703 in handle.get<IntArray>("preSubmissionBookingIds")!!.toSet())
+        assertEquals(0, repository.detailCalls.get())
+        assertTrue(handle.get<Boolean>("bookingSubmissionUnresolved") == true)
+    }
+
+    @Test
+    fun multipleNewMatchingBookingsKeepOutcomeUnknown() {
+        val first = bookingSummary(704, "CONFIRMED")
+        val second = bookingSummary(705, "CONFIRMED")
+        val repository = FakeBookingDataSource(availableSeatInventory()).apply {
+            createAction = { throw NetworkFailure(NetworkError.Connection) }
+            historyAction = { _, _, call ->
+                if (call == 1) emptyList() else listOf(first, second)
+            }
+            detailResults[first.bookingId] = bookingDetail(first)
+            detailResults[second.bookingId] = bookingDetail(second)
+        }
+        val handle = savedState()
+        val viewModel = createViewModel(handle, repository)
+        await { viewModel.state.value.inventory is InventoryState.Content }
+        onMain {
+            viewModel.toggleSeat(7)
+            viewModel.submitBooking()
+        }
+        await { viewModel.state.value.submission is BookingSubmissionState.OutcomeUnknown }
+
+        onMain { viewModel.reconcileUnknownOutcome() }
+        await {
+            val submission = viewModel.state.value.submission
+            submission is BookingSubmissionState.OutcomeUnknown &&
+                submission.message.contains("More than one")
+        }
+        assertTrue(handle.get<Boolean>("bookingSubmissionUnresolved") == true)
+        assertEquals(1, repository.createCalls.get())
+    }
+
+    @Test
+    fun delayedServerCompletionStaysUnknownUntilMatchingBookingAppears() {
+        val lateBooking = bookingSummary(706, "CONFIRMED")
+        val serverCompleted = AtomicBoolean(false)
+        val repository = FakeBookingDataSource(availableSeatInventory()).apply {
+            createAction = { throw NetworkFailure(NetworkError.Connection) }
+            historyAction = { _, _, call ->
+                if (call == 1 || !serverCompleted.get()) emptyList() else listOf(lateBooking)
+            }
+            detailResults[lateBooking.bookingId] = bookingDetail(lateBooking)
+        }
+        val handle = savedState()
+        val viewModel = createViewModel(handle, repository)
+        await { viewModel.state.value.inventory is InventoryState.Content }
+        onMain {
+            viewModel.toggleSeat(7)
+            viewModel.submitBooking()
+        }
+        await { viewModel.state.value.submission is BookingSubmissionState.OutcomeUnknown }
+
+        onMain { viewModel.reconcileUnknownOutcome() }
+        await {
+            val submission = viewModel.state.value.submission
+            submission is BookingSubmissionState.OutcomeUnknown &&
+                submission.message.contains("does not prove")
+        }
+        assertTrue(handle.get<Boolean>("bookingSubmissionUnresolved") == true)
+        assertEquals(1, repository.createCalls.get())
+
+        serverCompleted.set(true)
+        onMain { viewModel.reconcileUnknownOutcome() }
+        await { viewModel.state.value.submission is BookingSubmissionState.Confirmed }
+        assertEquals(706, (viewModel.state.value.submission as BookingSubmissionState.Confirmed).booking.bookingId)
+        assertEquals(1, repository.createCalls.get())
+    }
+
+    @Test
+    fun failedHistoryReadKeepsOutcomeUnknown() {
+        val repository = FakeBookingDataSource(availableSeatInventory()).apply {
+            createAction = { throw NetworkFailure(NetworkError.Connection) }
+            historyAction = { _, _, call ->
+                if (call == 1) emptyList() else throw NetworkFailure(NetworkError.Connection)
+            }
+        }
+        val handle = savedState()
+        val viewModel = createViewModel(handle, repository)
+        await { viewModel.state.value.inventory is InventoryState.Content }
+        onMain {
+            viewModel.toggleSeat(7)
+            viewModel.submitBooking()
+        }
+        await { viewModel.state.value.submission is BookingSubmissionState.OutcomeUnknown }
+
+        onMain { viewModel.reconcileUnknownOutcome() }
+        await {
+            val submission = viewModel.state.value.submission
+            submission is BookingSubmissionState.OutcomeUnknown &&
+                submission.message.contains("outcome is still unknown")
+        }
+        assertTrue(handle.get<Boolean>("bookingSubmissionUnresolved") == true)
+        assertEquals(1, repository.createCalls.get())
+    }
+
+    @Test
     fun paymentFailureIsDefinitiveAndRefreshesInventory() {
         assertDefinitiveWriteFailure(
             status = 400,
@@ -229,6 +391,58 @@ class BookingViewModelTest {
             expectedMessage = "simulated payment was declined",
             expectedInventoryCalls = 2,
         )
+    }
+
+    @Test
+    fun paymentChoiceAndSelectionSurviveDefinitiveFailureRecreation() {
+        val repository = FakeBookingDataSource(availableSeatInventory()).apply {
+            createAction = {
+                throw NetworkFailure(
+                    NetworkError.Http(400, ApiErrorDto("PAYMENT_FAILED", "safe fixture error"))
+                )
+            }
+        }
+        val handle = savedState()
+        val viewModel = createViewModel(handle, repository)
+        await { viewModel.state.value.inventory is InventoryState.Content }
+        onMain {
+            viewModel.setPaymentOutcome(PaymentOutcome.FAILURE)
+            viewModel.toggleSeat(7)
+            viewModel.submitBooking()
+        }
+        await {
+            viewModel.state.value.submission is BookingSubmissionState.Rejected &&
+                repository.inventoryCalls.get() == 2 &&
+                viewModel.state.value.inventory is InventoryState.Content
+        }
+        assertEquals("FAILURE", handle.get<String>("bookingPaymentOutcome"))
+        assertEquals(listOf(7), handle.get<IntArray>(BookingFlow.selectedSeatIds)?.toList())
+        assertFalse(handle.get<Boolean>("bookingSubmissionUnresolved") ?: true)
+
+        val restored = createViewModel(handle, repository)
+        await { restored.state.value.inventory is InventoryState.Content }
+        assertEquals(PaymentOutcome.FAILURE, restored.state.value.paymentOutcome)
+        assertEquals(setOf(7), restored.state.value.selectedSeatIds)
+    }
+
+    @Test
+    fun failedPreflightHistoryDoesNotSendBooking() {
+        val repository = FakeBookingDataSource(availableSeatInventory()).apply {
+            historyAction = { _, _, _ -> throw NetworkFailure(NetworkError.Connection) }
+        }
+        val handle = savedState()
+        val viewModel = createViewModel(handle, repository)
+        await { viewModel.state.value.inventory is InventoryState.Content }
+        onMain {
+            viewModel.toggleSeat(7)
+            viewModel.submitBooking()
+        }
+        await { viewModel.state.value.submission is BookingSubmissionState.Rejected }
+
+        val rejected = viewModel.state.value.submission as BookingSubmissionState.Rejected
+        assertTrue(rejected.message.contains("No booking was sent"))
+        assertEquals(0, repository.createCalls.get())
+        assertFalse(handle.get<Boolean>("bookingSubmissionUnresolved") == true)
     }
 
     @Test
@@ -293,9 +507,41 @@ class BookingViewModelTest {
 
     private fun savedState() = SavedStateHandle(mapOf("showtimeId" to 12))
 
+    private fun unresolvedState(preSubmissionBookingIds: IntArray) = SavedStateHandle(
+        mapOf(
+            "showtimeId" to 12,
+            BookingFlow.selectedSeatIds to intArrayOf(7),
+            "bookingSubmissionUnresolved" to true,
+            "pendingBookingSeatCodes" to arrayOf("A01"),
+            "pendingBookingAttemptStartedAt" to System.currentTimeMillis(),
+            "preSubmissionBookingIds" to preSubmissionBookingIds,
+            "preSubmissionSnapshotCaptured" to true,
+        )
+    )
+
     private fun availableSeatInventory() = SeatInventoryDto(
         12,
         listOf(SeatDto(7, "A01", "STANDARD", 75_000, true)),
+    )
+
+    private fun bookingSummary(
+        bookingId: Int,
+        status: String,
+        bookedUtc: String = Instant.now().toString(),
+    ) = BookingSummaryDto(
+        bookingId = bookingId,
+        showtimeId = 12,
+        movieTitle = "Inception",
+        startTime = "2026-12-20T10:00:00Z",
+        bookedUtc = bookedUtc,
+        status = status,
+        totalAmount = 75_000,
+    )
+
+    private fun bookingDetail(summary: BookingSummaryDto) = BookingDetailDto(
+        booking = summary,
+        tickets = listOf(com.cinebook.mobile.data.model.TicketDto(900 + summary.bookingId, "A01", 75_000)),
+        payments = emptyList(),
     )
 
     private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
@@ -314,13 +560,18 @@ class BookingViewModelTest {
     ) : BookingDataSource {
         val createCalls = AtomicInteger()
         val inventoryCalls = AtomicInteger()
+        val historyCalls = AtomicInteger()
+        val detailCalls = AtomicInteger()
         private val submittedRequests = mutableListOf<BookingRequestDto>()
         val requests: List<BookingRequestDto>
             get() = synchronized(submittedRequests) { submittedRequests.toList() }
         var createAction: suspend (BookingRequestDto) -> BookingConfirmationDto = { confirmationResponse() }
         var inventoryAction: suspend () -> SeatInventoryDto = { initialInventory }
         var historyItems: List<BookingSummaryDto> = emptyList()
+        var historyAction: suspend (Int, Int, Int) -> List<BookingSummaryDto> =
+            { _, _, _ -> historyItems }
         var detailResult: BookingDetailDto? = null
+        val detailResults = mutableMapOf<Int, BookingDetailDto>()
 
         override suspend fun inventory(showtimeId: Int): SeatInventoryDto {
             inventoryCalls.incrementAndGet()
@@ -337,11 +588,23 @@ class BookingViewModelTest {
             page: Int,
             size: Int,
             search: String?,
-        ): PageDto<BookingSummaryDto> = PageDto(historyItems, page, size, historyItems.size.toLong(),
-            if (historyItems.isEmpty()) 0 else 1)
+        ): PageDto<BookingSummaryDto> {
+            val items = historyAction(page, size, historyCalls.incrementAndGet())
+            return PageDto(
+                items,
+                page,
+                size,
+                items.size.toLong(),
+                if (items.isEmpty()) 0 else 1,
+            )
+        }
 
-        override suspend fun detail(bookingId: Int): BookingDetailDto =
-            detailResult ?: throw NetworkFailure(NetworkError.InvalidResponse)
+        override suspend fun detail(bookingId: Int): BookingDetailDto {
+            detailCalls.incrementAndGet()
+            return detailResults[bookingId] ?: detailResult?.takeIf {
+                it.booking.bookingId == bookingId
+            } ?: throw NetworkFailure(NetworkError.InvalidResponse)
+        }
 
         override suspend fun cancel(bookingId: Int): RefundDto =
             throw NetworkFailure(NetworkError.InvalidResponse)

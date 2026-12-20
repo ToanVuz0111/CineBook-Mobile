@@ -9,7 +9,7 @@ enum class Destination(val route: String, val title: String, val customerOnly: B
 
     fun withId(id: Int): String {
         require(id > 0 && route.contains('{'))
-        return route.replace(Regex("\\{[^}]+}"), id.toString())
+        return route.replaceRange(route.indexOf('{'), route.indexOf('}') + 1, id.toString())
     }
 }
 

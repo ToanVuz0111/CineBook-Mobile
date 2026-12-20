@@ -21,6 +21,22 @@ These are planned checks. F01 inspected source and existing test assets. Record 
 
 ## Execution and evidence
 
+### I04.1 integrated application shell · 21 December 2026
+
+Verified the integration worktree based on `b392d30` using JDK 25, the pinned Gradle/SDK configuration and Pixel 6 API 37. The new instrumentation exercises the production CineBookShell, AppContainer, repositories and SessionManager against a scripted loopback API. The fixture supplies a screening on the next cinema day. Its booking IDs are test data.
+
+| Check | Observed result |
+| --- | --- |
+| assembleDebug / testDebugUnitTest / lintDebug | Debug build passed. All 53 JVM tests passed. Lint reported 12 warnings and zero errors. |
+| connectedDebugAndroidTest | Instrumentation XML contains 45 cases. 42 passed, zero failed, three live opt-ins skipped. All four new ShellIntegrationTest cases passed. |
+| Guest and argument handling | Invalid movie ID stayed on Home. A valid movie reached detail and showtime selection. Selecting its screening opened Login without loading seats. Back returned to guest Home. Device testing exposed an Android regex error in the original ID builder; the corrected builder passed the whole journey. |
+| Customer draft and confirmation | One inventory load supplied Seats and Checkout across Back and Activity recreation. The seat and simulated payment choice survived. Restoration issued zero writes. Two confirm callbacks issued one purchase. Server booking ID 42 reached Success and the temporary detail route. Back from Success reached Showtime Selection. |
+| Ambiguous checkout | Held the purchase response, returned 503 after recording the sale, then held the reconciliation read. Toolbar and system Back kept checkout active through submission, unknown outcome and reconciliation. Check booking status found the sale, and My Tickets refreshed and opened its ID. The fixture observed exactly one booking POST. |
+| Private state and foundation | A protected 401 during reconciliation reset the shell. Another Customer obtained an empty draft and fresh history/search state. Tests also exercised expiry from history, Profile logout, protected-tab Back, login validation and theme recreation. |
+| Live isolated backend | **BLOCKED.** Neither host health endpoint accepted a connection on port 8080. The database target and a future live screening could not be verified. No live Customer write was attempted. The skipped cases were readOnlyBackendHealth, isolatedCustomerJourney and optInLiveGuestCatalogVerification. |
+
+Repeat from the repository root with `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:connectedDebugAndroidTest --offline --max-workers=2` using a populated dependency cache and a running emulator. For live verification, first confirm both health probes and CineBook_Mobile_Test, then select a newly verified future screening with available seats. The December 20 screening 12 has expired. See the [session recovery workflow](mobile-architecture.md#i041-production-navigation) before retrying an interrupted checkout.
+
 ### F05 Customer authentication checkpoint
 
 On Pixel 6 API 37 the opt-in isolatedCustomerJourney instrumentation test passed through the actual forms. Both host health endpoints returned HTTP 200. Before submitting registration, the Android test checked its local network permission, read health through the shared client, and required a connected database named CineBook_Mobile_Test. Registration showed the success message while signed out. Login returned to Home. Profile fetched the Customer username, ID and role. Confirmed logout cleared the session; opening Profile again led to Login and Back returned to guest Home.

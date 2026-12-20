@@ -1,8 +1,7 @@
 package com.cinebook.mobile.navigation
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -12,6 +11,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
@@ -21,7 +22,12 @@ import com.cinebook.mobile.di.AppContainer
 import com.cinebook.mobile.ui.components.*
 import com.cinebook.mobile.ui.auth.*
 import com.cinebook.mobile.ui.profile.*
-import com.cinebook.mobile.ui.theme.CinemaSpacing
+import com.cinebook.mobile.ui.home.HomeRoute
+import com.cinebook.mobile.ui.movie.MovieDetailRoute
+import com.cinebook.mobile.ui.showtime.ShowtimeRoute
+import com.cinebook.mobile.ui.booking.*
+import com.cinebook.mobile.ui.tickets.MyTicketsScreen
+import com.cinebook.mobile.ui.tickets.TicketsViewModel
 import kotlinx.coroutines.launch
 import java.io.IOException
 
@@ -36,14 +42,31 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
     // A different actor gets a new controller and new graph-scoped state.
     key(customer?.userId) {
         val nav = rememberNavController()
-        val entry by nav.currentBackStackEntryAsState()
+        val entry = nav.currentBackStackEntryAsState().value
         val current = Destination.entries.find { it.route == entry?.destination?.route }
+        val checkoutModel = if (current == Destination.Checkout && customer != null) {
+            bookingModel(nav, requireNotNull(entry), container)
+        } else null
+        val back: () -> Unit = {
+            if (entry == nav.currentBackStackEntry &&
+                (current != Destination.Checkout || checkoutModel?.allowsBack() != false)) {
+                nav.navigateUp()
+            }
+        }
+        DisposableEffect(nav) {
+            onDispose {
+                if (container.auth.identity.value?.userId != customer?.userId) {
+                    tabs.keys.forEach { nav.clearBackStack(it.route) }
+                    nav.popBackStack(nav.graph.id, inclusive = true)
+                }
+            }
+        }
         var showModes by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         val snackbar = remember { SnackbarHostState() }
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
             CineBookTopAppBar(current?.title ?: "CineBook",
-                onBack = if (current != null && current !in tabs) ({ nav.navigateUp(); Unit }) else null) {
+                onBack = if (current != null && current !in tabs) back else null) {
                 Box {
                     TextButton(onClick = { showModes = true }) { Text("Appearance") }
                     DropdownMenu(showModes, onDismissRequest = { showModes = false }) {
@@ -67,6 +90,7 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
                     NavigationBarItem(selected = tab == current, label = { Text(tab.title) },
                         icon = { Icon(painterResource(icon), contentDescription = null) },
                         onClick = {
+                            if (entry != nav.currentBackStackEntry) return@NavigationBarItem
                             if (tab.customerOnly && customer == null) {
                                 nav.navigate(Destination.Login.route) { launchSingleTop = true }
                             } else nav.navigate(tab.route) {
@@ -89,7 +113,49 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
                         Gate(dest, customer != null, onLogin = {
                             nav.navigate(Destination.Login.route) { popUpTo(Destination.Home.route); launchSingleTop = true }
                         }) {
+                            val argument = args.firstOrNull()?.name
+                            val id = argument?.let { destinationEntry.arguments?.getInt(it) } ?: 0
+                            if (argument != null && id <= 0) {
+                                InvalidLink()
+                                return@Gate
+                            }
+                            fun open(target: Destination, selected: Int) {
+                                if (selected > 0 && nav.currentBackStackEntry == destinationEntry) {
+                                    nav.navigate(target.withId(selected)) { launchSingleTop = true }
+                                }
+                            }
                             when (dest) {
+                                Destination.Home -> HomeRoute(container.movieRepository,
+                                    onMovieSelected = { open(Destination.Movie, it) })
+                                Destination.Movie -> MovieDetailRoute(id, container.movieRepository,
+                                    onShowtimes = { open(Destination.Showtimes, it) }, onBack = back)
+                                Destination.Showtimes -> ShowtimeRoute(id, container.movieRepository,
+                                    container.showtimeRepository, onSelectShowtime = { selected ->
+                                        if (selected > 0 && nav.currentBackStackEntry == destinationEntry) {
+                                            nav.navigate(BookingFlow.start(selected)) { launchSingleTop = true }
+                                        }
+                                    }, onBack = back)
+                                Destination.Success -> {
+                                    val model = viewModel<BookingSuccessViewModel>(factory = viewModelFactory {
+                                        initializer { BookingSuccessViewModel(destinationEntry.savedStateHandle, container.bookingRepository) }
+                                    })
+                                    val state by model.state.collectAsStateWithLifecycle()
+                                    BookingSuccessScreen(state, model::retry, { open(Destination.Ticket, it) }) {
+                                        nav.navigate(Destination.Tickets.route) {
+                                            popUpTo(Destination.Home.route)
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                }
+                                Destination.Tickets -> {
+                                    val model = viewModel<TicketsViewModel>(factory = viewModelFactory {
+                                        initializer { TicketsViewModel(destinationEntry.savedStateHandle, container.bookingRepository) }
+                                    })
+                                    val state by model.state.collectAsStateWithLifecycle()
+                                    MyTicketsScreen(state, model::setQuery, model::submitSearch, model::loadMore,
+                                        model::refresh) { open(Destination.Ticket, it) }
+                                }
+                                Destination.Ticket -> EmptyContent("Booking #$id", "Ticket detail is not available yet.")
                                 Destination.Login -> {
                                     val model = viewModel<LoginViewModel>(factory = viewModelFactory {
                                         initializer { LoginViewModel(container.auth) }
@@ -125,7 +191,7 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
                                     val actor by model.identity.collectAsStateWithLifecycle()
                                     ProfileScreen(state, actor, mode, model::appearance, model::refresh, model::logout)
                                 }
-                                else -> Placeholder(dest)
+                                Destination.Seats, Destination.Checkout -> error("Registered in BookingFlow")
                             }
                         }
                     }
@@ -133,10 +199,36 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
                 navigation(startDestination = Destination.Seats.route, route = BookingFlow.route,
                     arguments = idArgument("showtimeId")) {
                     listOf(Destination.Seats, Destination.Checkout).forEach { dest ->
-                        composable(dest.route) {
+                        composable(dest.route) { child ->
                             Gate(dest, customer != null, onLogin = {
                                 nav.navigate(Destination.Login.route) { popUpTo(Destination.Home.route); launchSingleTop = true }
-                            }) { Placeholder(dest) }
+                            }) {
+                                val model = bookingModel(nav, child, container)
+                                if (model == null) {
+                                    InvalidLink()
+                                    return@Gate
+                                }
+                                val state by model.state.collectAsStateWithLifecycle()
+                                if (dest == Destination.Seats) {
+                                    SeatSelectionScreen(state, model::toggleSeat, model::refreshInventory) {
+                                        if (nav.currentBackStackEntry == child) nav.navigate(Destination.Checkout.route)
+                                    }
+                                } else {
+                                    val backToSeats: () -> Unit = {
+                                        if (nav.currentBackStackEntry == child && model.allowsBack()) nav.popBackStack()
+                                    }
+                                    BackHandler(onBack = backToSeats)
+                                    CheckoutScreen(state, model::setPaymentOutcome, model::submitBooking,
+                                        model::reconcileUnknownOutcome, backToSeats) { bookingId ->
+                                        if (bookingId > 0 && nav.currentBackStackEntry == child) {
+                                            nav.navigate(Destination.Success.withId(bookingId)) {
+                                                popUpTo(BookingFlow.route) { inclusive = true }
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -151,10 +243,18 @@ private fun Gate(dest: Destination, customer: Boolean, onLogin: () -> Unit, cont
 }
 
 @Composable
-private fun Placeholder(destination: Destination, actions: @Composable () -> Unit = {}) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(CinemaSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(CinemaSpacing.group)) {
-        EmptyContent(destination.title, "Development placeholder")
-        actions()
-    }
+private fun InvalidLink() = EmptyContent("Invalid link", "Go back and select an item again.")
+
+@Composable
+private fun bookingModel(nav: NavHostController, child: NavBackStackEntry, container: AppContainer): BookingViewModel? {
+    val parent = remember(child) { nav.getBackStackEntry(BookingFlow.route) }
+    if ((parent.arguments?.getInt("showtimeId") ?: 0) <= 0) return null
+    return viewModel(viewModelStoreOwner = parent, factory = viewModelFactory {
+        initializer { BookingViewModel(parent.savedStateHandle, container.bookingRepository) }
+    })
+}
+
+private fun BookingViewModel.allowsBack() = when (state.value.submission) {
+    BookingSubmissionState.Ready, is BookingSubmissionState.Rejected -> true
+    else -> false
 }

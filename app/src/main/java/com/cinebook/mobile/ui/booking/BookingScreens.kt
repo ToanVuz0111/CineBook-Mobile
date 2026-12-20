@@ -1,4 +1,4 @@
-﻿package com.cinebook.mobile.ui.booking
+package com.cinebook.mobile.ui.booking
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -41,7 +41,7 @@ fun SeatSelectionScreen(
         Text("Showtime #${state.showtimeId}", color = MaterialTheme.colorScheme.onSurfaceVariant)
         state.selectionMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         when (val inventory = state.inventory) {
-            InventoryState.Loading -> LoadingContent("Loading seatsâ€¦")
+            InventoryState.Loading -> LoadingContent("Loading seats…")
             InventoryState.Empty -> EmptyContent("No seats", "This showtime has no seat inventory.")
             is InventoryState.Failed -> ErrorContent(inventory.message, onRefresh)
             is InventoryState.Content -> {
@@ -62,7 +62,7 @@ fun SeatSelectionScreen(
                             label = {
                                 Column {
                                     Text(seat.seatCode)
-                                    Text("${seat.seatType} Â· ${cinemaMoney(seat.price)}")
+                                    Text("${seat.seatType} · ${cinemaMoney(seat.price)}")
                                     Text(if (seat.available) "Available" else "Unavailable")
                                 }
                             },
@@ -70,7 +70,7 @@ fun SeatSelectionScreen(
                         )
                     }
                 }
-                Text("Estimated total Â· ${cinemaMoney(state.estimatedTotal)}")
+                Text("Estimated total · ${cinemaMoney(state.estimatedTotal)}")
                 PrimaryButton(
                     label = "Continue",
                     onClick = onContinue,
@@ -115,10 +115,10 @@ fun CheckoutScreen(
             EmptyContent("No seats selected", "Return to seat selection and choose available seats.")
         } else {
             selectedSeats.forEach { seat ->
-                Text("${seat.seatCode} Â· ${seat.seatType} Â· ${cinemaMoney(seat.price)}")
+                Text("${seat.seatCode} · ${seat.seatType} · ${cinemaMoney(seat.price)}")
             }
             Text("${selectedSeats.size} ticket(s)")
-            Text("Estimated total Â· ${cinemaMoney(state.estimatedTotal)}")
+            Text("Estimated total · ${cinemaMoney(state.estimatedTotal)}")
             Text("Simulated payment", style = MaterialTheme.typography.titleMedium)
             PaymentOutcome.entries.forEach { outcome ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -138,8 +138,8 @@ fun CheckoutScreen(
         }
         when (submission) {
             BookingSubmissionState.Ready -> Unit
-            BookingSubmissionState.Submitting -> LoadingContent("Checking recent bookings and submittingâ€¦")
-            BookingSubmissionState.Reconciling -> LoadingContent("Checking booking history and seat availabilityâ€¦")
+            BookingSubmissionState.Submitting -> LoadingContent("Checking recent bookings and submitting…")
+            BookingSubmissionState.Reconciling -> LoadingContent("Checking booking history and seat availability…")
             is BookingSubmissionState.OutcomeUnknown -> {
                 Text(submission.message, color = MaterialTheme.colorScheme.error)
                 PrimaryButton(
@@ -152,7 +152,7 @@ fun CheckoutScreen(
                 Text(submission.message, color = MaterialTheme.colorScheme.error)
             is BookingSubmissionState.Confirmed ->
                 Text(
-                    "Booking #${submission.booking.bookingId} confirmed Â· ${cinemaMoney(submission.booking.totalAmount)}",
+                    "Booking #${submission.booking.bookingId} confirmed · ${cinemaMoney(submission.booking.totalAmount)}",
                     color = MaterialTheme.colorScheme.primary,
                 )
             is BookingSubmissionState.ConfirmedById ->
@@ -190,25 +190,31 @@ fun BookingSuccessScreen(
             .padding(CinemaSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(CinemaSpacing.group),
     ) {
-        Text("Booking confirmed", style = MaterialTheme.typography.headlineMedium)
+        Text(successHeadline(state.detail), style = MaterialTheme.typography.headlineMedium)
         Text(
             "Booking #${state.bookingId}",
             style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         when (val detail = state.detail) {
-            SuccessDetailState.Loading -> LoadingContent("Loading your ticketsâ€¦")
+            SuccessDetailState.Loading -> LoadingContent("Loading your tickets…")
             is SuccessDetailState.Failed -> ErrorContent(detail.message, onRetry)
             is SuccessDetailState.Content -> {
                 val booking = detail.detail.booking
                 Text(booking.movieTitle, style = MaterialTheme.typography.titleMedium)
-                Text("Showtime Â· ${formatCinemaDateTime(booking.startTime)}")
-                Text("Status Â· ${bookingStatusText(booking.status)}")
+                Text("Showtime · ${formatCinemaDateTime(booking.startTime)}")
+                Text("Status · ${bookingStatusText(booking.status)}")
+                if (booking.status == "CANCELLED") {
+                    Text(
+                        "This booking was cancelled. Its tickets are no longer valid.",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 detail.detail.tickets.forEach { ticket ->
-                    Text("${ticket.seatCode} Â· ${cinemaMoney(ticket.price)}")
+                    Text("${ticket.seatCode} · ${cinemaMoney(ticket.price)}")
                 }
                 Text(
-                    "Total paid (server) Â· ${cinemaMoney(booking.totalAmount)}",
+                    "Total (server) · ${cinemaMoney(booking.totalAmount)}",
                     style = MaterialTheme.typography.titleMedium,
                 )
             }

@@ -206,6 +206,139 @@ class TicketsViewModelTest {
         )
     }
 
+    @Test
+    fun searchDuringInFlightPaginationResetsFlagsAndStaysUsable() {
+        val releaseMore = CompletableDeferred<Unit>()
+        var blockNextPage = true
+        val repository = FakeHistorySource(paged = { page, _, search ->
+            when {
+                search == null && page == 0 -> pageOf(listOf(summary(7)), 0, totalPages = 3)
+                search == null && page == 1 && blockNextPage -> {
+                    releaseMore.await()
+                    pageOf(listOf(summary(8)), 1, totalPages = 3)
+                }
+                search == "New" && page == 0 -> pageOf(listOf(summary(9)), 0, totalPages = 2)
+                else -> pageOf(listOf(summary(10)), 1, totalPages = 2)
+            }
+        })
+        val viewModel = createViewModel(SavedStateHandle(), repository)
+        await { viewModel.state.value.status is TicketsLoadState.Content }
+
+        onMain { viewModel.loadMore() }
+        await {
+            repository.historyCalls.get() == 2 && viewModel.state.value.loadingMore
+        }
+
+        onMain {
+            viewModel.setQuery("New")
+            viewModel.submitSearch()
+        }
+        await { viewModel.state.value.items.map { it.bookingId } == listOf(9) }
+
+        val superseded = viewModel.state.value
+        assertEquals(false, superseded.loadingMore)
+        assertEquals(false, superseded.refreshing)
+        assertEquals(0, superseded.page)
+        assertEquals(2L, superseded.totalPages)
+        assertTrue(superseded.canLoadMore)
+        assertEquals(3, repository.historyCalls.get())
+
+        blockNextPage = false
+        releaseMore.complete(Unit)
+        instrumentation.waitForIdleSync()
+        val staleDiscarded = viewModel.state.value
+        assertEquals(listOf(9), staleDiscarded.items.map { it.bookingId })
+        assertEquals(0, staleDiscarded.page)
+        assertEquals(3, repository.historyCalls.get())
+
+        onMain { viewModel.loadMore() }
+        await {
+            viewModel.state.value.items.map { it.bookingId } == listOf(9, 10) &&
+                viewModel.state.value.page == 1
+        }
+        val resumed = viewModel.state.value
+        assertEquals(false, resumed.loadingMore)
+        assertEquals(false, resumed.canLoadMore)
+        assertEquals(4, repository.historyCalls.get())
+        assertEquals(
+            listOf(0, 1, 0, 1),
+            repository.requests.map { it.first },
+        )
+        assertEquals(
+            listOf(null, null, "New", "New"),
+            repository.requests.map { it.third },
+        )
+    }
+
+    @Test
+    fun refreshDuringInFlightPaginationClearsLoadingFlagAndPagingContinues() {
+        val releaseMore = CompletableDeferred<Unit>()
+        var blockNextPage = true
+        val repository = FakeHistorySource(paged = { page, _, search ->
+            when {
+                search != null -> throw NetworkFailure(NetworkError.InvalidResponse)
+                page == 0 -> pageOf(listOf(summary(7)), 0, totalPages = 3)
+                blockNextPage -> {
+                    releaseMore.await()
+                    pageOf(listOf(summary(8)), 1, totalPages = 3)
+                }
+                else -> pageOf(listOf(summary(8)), 1, totalPages = 3)
+            }
+        })
+        val viewModel = createViewModel(SavedStateHandle(), repository)
+        await { viewModel.state.value.status is TicketsLoadState.Content }
+
+        onMain { viewModel.loadMore() }
+        await {
+            repository.historyCalls.get() == 2 && viewModel.state.value.loadingMore
+        }
+
+        onMain { viewModel.refresh() }
+        await {
+            repository.historyCalls.get() == 3 && !viewModel.state.value.loadingMore
+        }
+        val refreshed = viewModel.state.value
+        assertEquals(listOf(7), refreshed.items.map { it.bookingId })
+        assertEquals(false, refreshed.refreshing)
+        assertEquals(0, refreshed.page)
+        assertTrue(refreshed.canLoadMore)
+
+        blockNextPage = false
+        releaseMore.complete(Unit)
+        instrumentation.waitForIdleSync()
+        val staleDiscarded = viewModel.state.value
+        assertEquals(listOf(7), staleDiscarded.items.map { it.bookingId })
+        assertEquals(0, staleDiscarded.page)
+        assertEquals(3, repository.historyCalls.get())
+
+        onMain { viewModel.loadMore() }
+        await {
+            viewModel.state.value.items.map { it.bookingId } == listOf(7, 8) &&
+                viewModel.state.value.page == 1
+        }
+        assertEquals(false, viewModel.state.value.loadingMore)
+        assertEquals(4, repository.historyCalls.get())
+    }
+
+    @Test
+    fun appendedHistoryItemsAreDeduplicatedByBookingId() {
+        val repository = FakeHistorySource(paged = { page, _, _ ->
+            if (page == 0) pageOf(listOf(summary(7)), 0, totalPages = 2)
+            else pageOf(listOf(summary(8), summary(7), summary(9)), 1, totalPages = 2)
+        })
+        val viewModel = createViewModel(SavedStateHandle(), repository)
+        await { viewModel.state.value.status is TicketsLoadState.Content }
+
+        onMain { viewModel.loadMore() }
+        await { viewModel.state.value.page == 1 }
+
+        val state = viewModel.state.value
+        assertEquals(listOf(7, 8, 9), state.items.map { it.bookingId })
+        assertEquals(3L, state.totalElements)
+        assertEquals(false, state.loadingMore)
+        assertEquals(false, state.canLoadMore)
+    }
+
     private fun assertNullSearch(viewModel: TicketsViewModel) {
         val empty = viewModel.state.value.status as TicketsLoadState.Empty
         assertEquals(null, empty.search)

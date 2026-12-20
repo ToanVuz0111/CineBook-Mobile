@@ -7,11 +7,10 @@ import com.cinebook.mobile.data.model.BookingSummaryDto
 import com.cinebook.mobile.data.remote.NetworkError
 import com.cinebook.mobile.data.remote.NetworkFailure
 import com.cinebook.mobile.data.repository.BookingDataSource
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 sealed interface TicketsLoadState {
     data object Loading : TicketsLoadState
@@ -36,13 +35,14 @@ data class TicketsUiState(
 
 /**
  * Owns the signed-in Customer's paged booking history. The server decides ordering (newest first)
- * and ownership; this class only pages, searches and discards stale responses.
+ * and ownership; this class only pages, searches and discards stale responses. A newer request
+ * cancels the previous read so pagination flags never stay stuck on an abandoned attempt.
  */
 class TicketsViewModel(
     private val savedStateHandle: SavedStateHandle,
     private val repository: BookingDataSource,
 ) : ViewModel() {
-    private val loadMutex = Mutex()
+    private var activeLoad: Job? = null
     private var requestSeq = 0
     private var submittedSearch: String? = savedStateHandle.get<String>(SAVED_QUERY)
         ?.take(MAX_QUERY_LENGTH)?.trim().takeIf { it?.isNotEmpty() == true }
@@ -76,28 +76,32 @@ class TicketsViewModel(
         if (!current.canLoadMore || current.loadingMore || current.refreshing) return
         val nextPage = current.page + 1
         val search = submittedSearch
-        val seq = ++requestSeq
+        val seq = beginRequest()
         viewModelScope.launch {
-            loadMutex.withLock {
-                mutableState.value = mutableState.value.copy(loadingMore = true)
-                try {
-                    val page = repository.history(nextPage, PAGE_SIZE, search)
-                    applyIfLatest(seq) {
-                        copy(
-                            loadingMore = false,
-                            items = items + page.items,
-                            page = page.page,
-                            totalPages = page.totalPages,
-                            totalElements = page.totalElements,
-                        )
-                    }
-                } catch (failure: NetworkFailure) {
-                    applyIfLatest(seq) {
-                        copy(loadingMore = false, status = TicketsLoadState.Failed(failure.error.toHistoryMessage()))
-                    }
+            try {
+                mutableState.value = mutableState.value.copy(loadingMore = true, refreshing = false)
+                val page = repository.history(nextPage, PAGE_SIZE, search)
+                applyIfLatest(seq) {
+                    copy(
+                        loadingMore = false,
+                        refreshing = false,
+                        // Server pages can shift while new bookings arrive; keep one row per bookingId.
+                        items = (items + page.items).distinctBy { it.bookingId },
+                        page = page.page,
+                        totalPages = page.totalPages,
+                        totalElements = page.totalElements,
+                    )
+                }
+            } catch (failure: NetworkFailure) {
+                applyIfLatest(seq) {
+                    copy(
+                        loadingMore = false,
+                        refreshing = false,
+                        status = TicketsLoadState.Failed(failure.error.toHistoryMessage()),
+                    )
                 }
             }
-        }
+        }.also { activeLoad = it }
     }
 
     /** Refresh/retry of a read is safe and always returns to page 0 of the current search. */
@@ -105,40 +109,43 @@ class TicketsViewModel(
 
     private fun reload(keepContent: Boolean = false) {
         val search = submittedSearch
-        val seq = ++requestSeq
+        val seq = beginRequest()
         viewModelScope.launch {
-            loadMutex.withLock {
-                if (keepContent) {
-                    mutableState.value = mutableState.value.copy(refreshing = true)
-                } else {
+            try {
+                mutableState.value = mutableState.value.copy(loadingMore = false, refreshing = keepContent)
+                if (!keepContent) {
                     mutableState.value = mutableState.value.copy(status = TicketsLoadState.Loading)
                 }
-                try {
-                    val page = repository.history(0, PAGE_SIZE, search)
-                    applyIfLatest(seq) {
-                        copy(
-                            refreshing = false,
-                            status = if (page.items.isEmpty()) {
-                                TicketsLoadState.Empty(search)
-                            } else {
-                                TicketsLoadState.Content
-                            },
-                            items = page.items,
-                            page = page.page,
-                            totalPages = page.totalPages,
-                            totalElements = page.totalElements,
-                        )
-                    }
-                } catch (failure: NetworkFailure) {
-                    applyIfLatest(seq) {
-                        copy(
-                            refreshing = false,
-                            status = TicketsLoadState.Failed(failure.error.toHistoryMessage()),
-                        )
-                    }
+                val page = repository.history(0, PAGE_SIZE, search)
+                applyIfLatest(seq) {
+                    copy(
+                        refreshing = false,
+                        status = if (page.items.isEmpty()) {
+                            TicketsLoadState.Empty(search)
+                        } else {
+                            TicketsLoadState.Content
+                        },
+                        items = page.items,
+                        page = page.page,
+                        totalPages = page.totalPages,
+                        totalElements = page.totalElements,
+                    )
+                }
+            } catch (failure: NetworkFailure) {
+                applyIfLatest(seq) {
+                    copy(
+                        refreshing = false,
+                        status = TicketsLoadState.Failed(failure.error.toHistoryMessage()),
+                    )
                 }
             }
-        }
+        }.also { activeLoad = it }
+    }
+
+    /** Cancels an abandoned older read, records the newest intent and returns its sequence. */
+    private fun beginRequest(): Int {
+        activeLoad?.cancel()
+        return ++requestSeq
     }
 
     /**

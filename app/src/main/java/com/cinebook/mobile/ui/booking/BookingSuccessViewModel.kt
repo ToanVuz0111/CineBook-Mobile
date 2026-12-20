@@ -23,6 +23,20 @@ data class BookingSuccessUiState(
 )
 
 /**
+ * The Success headline must reflect the server-observed state instead of assuming confirmation:
+ * loading, denied/missing detail, cancelled and confirmed bookings each read differently.
+ */
+internal fun successHeadline(detail: SuccessDetailState): String = when (detail) {
+    SuccessDetailState.Loading -> "Loading your booking"
+    is SuccessDetailState.Failed -> "Booking unavailable"
+    is SuccessDetailState.Content -> when (detail.detail.booking.status) {
+        "CONFIRMED" -> "Booking confirmed"
+        "CANCELLED" -> "Booking cancelled"
+        else -> "Booking status"
+    }
+}
+
+/**
  * Reads the server's own booking detail for the just-confirmed booking so ticket prices and the
  * total shown on Success are the server's final values, never a client-side recomputation.
  */

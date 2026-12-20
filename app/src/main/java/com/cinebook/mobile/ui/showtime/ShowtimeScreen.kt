@@ -38,7 +38,6 @@ import com.cinebook.mobile.data.model.formatCinemaDate
 import com.cinebook.mobile.data.model.formatCinemaDateTime
 import com.cinebook.mobile.data.model.formatCinemaTime
 import com.cinebook.mobile.data.model.formatVnd
-import com.cinebook.mobile.data.repository.CatalogError
 import com.cinebook.mobile.data.repository.MovieCatalogSource
 import com.cinebook.mobile.data.repository.ShowtimeScheduleSource
 import com.cinebook.mobile.ui.components.EmptyContent
@@ -105,7 +104,7 @@ fun ShowtimeScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (state.isMovieUnavailable && state.showtimes.isEmpty()) {
+    if (state.isMovieUnavailable) {
         Column(
             modifier = modifier
                 .fillMaxSize()
@@ -210,7 +209,7 @@ fun ShowtimeScreen(
                     }
                 }
 
-                state.error != null && state.showtimes.isEmpty() -> {
+                state.error != null -> {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -299,20 +298,6 @@ fun ShowtimeScreen(
                                 if (state.isRefreshing) {
                                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                 }
-                                if (state.error != null) {
-                                    if (state.error.canRetry) {
-                                        ErrorContent(
-                                            message = state.error.message,
-                                            onRetry = onRetry,
-                                        )
-                                    } else {
-                                        Text(
-                                            text = state.error.message,
-                                            color = MaterialTheme.colorScheme.error,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                        )
-                                    }
-                                }
                             }
                         }
 
@@ -322,7 +307,12 @@ fun ShowtimeScreen(
                         ) { showtime ->
                             ShowtimeCard(
                                 showtime = showtime,
-                                onSelect = { onSelectShowtime(showtime.showtimeId) },
+                                enabled = state.canSelectShowtimes,
+                                onSelect = {
+                                    if (state.canSelectShowtimes) {
+                                        onSelectShowtime(showtime.showtimeId)
+                                    }
+                                },
                             )
                         }
                     }
@@ -337,6 +327,7 @@ fun ShowtimeCard(
     showtime: ShowtimeDto,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val startClock = formatCinemaTime(showtime.startTime) ?: showtime.startTime
     val endClock = formatCinemaTime(showtime.endTime) ?: showtime.endTime
@@ -410,6 +401,7 @@ fun ShowtimeCard(
             PrimaryButton(
                 label = "Select Showtime",
                 onClick = onSelect,
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

@@ -11,13 +11,16 @@ import com.cinebook.mobile.data.model.ShowtimeDto
 import com.cinebook.mobile.data.model.ShowtimeStatus
 import com.cinebook.mobile.data.model.cinemaDate
 import com.cinebook.mobile.data.model.currentCinemaDate
+import com.cinebook.mobile.data.model.endInstant
 import com.cinebook.mobile.data.model.filterFutureScheduled
 import com.cinebook.mobile.data.model.isFutureScheduled
+import com.cinebook.mobile.data.model.startInstant
 import com.cinebook.mobile.data.remote.NetworkFailure
 import com.cinebook.mobile.data.repository.CatalogError
 import com.cinebook.mobile.data.repository.MovieCatalogSource
 import com.cinebook.mobile.data.repository.ShowtimeScheduleSource
 import com.cinebook.mobile.data.repository.toCatalogError
+import com.cinebook.mobile.ui.movie.isValidForId
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -27,6 +30,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+private fun ShowtimeDto.isValidForMovie(expectedMovieId: Int): Boolean {
+    val start = startInstant() ?: return false
+    val end = endInstant() ?: return false
+    return showtimeId > 0 &&
+        movieId == expectedMovieId &&
+        roomId > 0 &&
+        standardPrice > 0L &&
+        vipPrice > 0L &&
+        end.isAfter(start) &&
+        (status == ShowtimeStatus.SCHEDULED || status == ShowtimeStatus.CANCELLED)
+}
 
 data class ShowtimeUiState(
     val movieId: Int,
@@ -41,14 +56,25 @@ data class ShowtimeUiState(
     val selectionNotice: String? = null,
 ) {
     val isMovieUnavailable: Boolean
-        get() = error is CatalogError.NotFound ||
+        get() = movieId <= 0 ||
+            error is CatalogError.NotFound ||
             error is CatalogError.InvalidQuery ||
-            (movie != null && movie.status != MovieStatus.ACTIVE)
+            (movie != null && (!movie.isValidForId(movieId) || movie.status != MovieStatus.ACTIVE))
+
+    val canSelectShowtimes: Boolean
+        get() = !isLoading &&
+            !isRefreshing &&
+            error == null &&
+            !isMovieUnavailable &&
+            movie != null &&
+            movie.isValidForId(movieId) &&
+            movie.status == MovieStatus.ACTIVE
 
     val isEmptyForDate: Boolean
         get() = !isLoading &&
+            !isRefreshing &&
             error == null &&
-            (movie == null || movie.status == MovieStatus.ACTIVE) &&
+            !isMovieUnavailable &&
             showtimes.isEmpty()
 }
 
@@ -85,14 +111,18 @@ class ShowtimeViewModel(
                 error = CatalogError.InvalidQuery("Invalid movie selection."),
             )
         } else {
-            loadSchedule(date = dates.first(), isRefresh = false)
+            loadSchedule(date = dates.first(), isRefresh = false, revalidateMovie = true)
         }
     }
 
     fun selectDate(date: LocalDate) {
         if (movieId <= 0) return
         val current = mutableState.value
-        if (date == current.selectedDate && !current.isLoading && current.error == null) {
+        if (date == current.selectedDate &&
+            !current.isLoading &&
+            !current.isRefreshing &&
+            current.error == null
+        ) {
             return
         }
         val updatedDates = if (date in current.availableDates) {
@@ -108,7 +138,11 @@ class ShowtimeViewModel(
             selectionNotice = null,
             error = null,
         )
-        loadSchedule(date = date, isRefresh = false)
+        loadSchedule(
+            date = date,
+            isRefresh = false,
+            revalidateMovie = current.movie == null || current.error != null,
+        )
     }
 
     fun refresh() {
@@ -118,6 +152,7 @@ class ShowtimeViewModel(
         loadSchedule(
             date = current.selectedDate,
             isRefresh = current.showtimes.isNotEmpty(),
+            revalidateMovie = true,
         )
     }
 
@@ -128,20 +163,24 @@ class ShowtimeViewModel(
         if (!activeError.canRetry) return
         loadSchedule(
             date = current.selectedDate,
-            isRefresh = current.showtimes.isNotEmpty(),
+            isRefresh = false,
+            revalidateMovie = true,
         )
     }
 
     /**
-     * Revalidates against [clock] at tap time so a screening that just started while the screen
-     * remained open cannot navigate into booking.
+     * Blocks selection while loading/refreshing, after unavailable/error responses, and when a
+     * screening's start instant has passed according to [clock].
      */
     fun validateSelection(showtimeId: Int): Boolean {
         val current = mutableState.value
-        if (current.movie != null && current.movie.status != MovieStatus.ACTIVE) {
+        if (!current.canSelectShowtimes || showtimeId <= 0 || loadJob?.isActive == true) {
             return false
         }
         val target = current.showtimes.find { it.showtimeId == showtimeId } ?: return false
+        if (!target.isValidForMovie(movieId) || target.cinemaDate() != current.selectedDate) {
+            return false
+        }
         val now = Instant.now(clock)
         if (target.isFutureScheduled(now)) {
             if (current.selectionNotice != null) {
@@ -166,6 +205,7 @@ class ShowtimeViewModel(
     private fun loadSchedule(
         date: LocalDate,
         isRefresh: Boolean,
+        revalidateMovie: Boolean,
     ) {
         loadJob?.cancel()
         val generation = ++requestGeneration
@@ -179,8 +219,25 @@ class ShowtimeViewModel(
 
         loadJob = scope.launch {
             try {
-                val movie = mutableState.value.movie ?: movieRepository.movie(movieId)
+                val existingMovie = mutableState.value.movie
+                val movie = if (revalidateMovie || existingMovie == null) {
+                    movieRepository.movie(movieId)
+                } else {
+                    existingMovie
+                }
                 if (generation != requestGeneration) return@launch
+
+                if (!movie.isValidForId(movieId)) {
+                    mutableState.value = mutableState.value.copy(
+                        movie = null,
+                        showtimes = emptyList(),
+                        startedOnDateCount = 0,
+                        isLoading = false,
+                        isRefreshing = false,
+                        error = CatalogError.InvalidResponse,
+                    )
+                    return@launch
+                }
 
                 if (movie.status != MovieStatus.ACTIVE) {
                     mutableState.value = mutableState.value.copy(
@@ -200,6 +257,18 @@ class ShowtimeViewModel(
                     status = ShowtimeStatus.SCHEDULED,
                 )
                 if (generation != requestGeneration) return@launch
+
+                if (rawShowtimes.any { !it.isValidForMovie(movieId) }) {
+                    mutableState.value = mutableState.value.copy(
+                        movie = movie,
+                        showtimes = emptyList(),
+                        startedOnDateCount = 0,
+                        isLoading = false,
+                        isRefreshing = false,
+                        error = CatalogError.InvalidResponse,
+                    )
+                    return@launch
+                }
 
                 val now = Instant.now(clock)
                 val matchingCinemaDay = rawShowtimes.filter {
@@ -221,10 +290,17 @@ class ShowtimeViewModel(
                 )
             } catch (failure: NetworkFailure) {
                 if (generation != requestGeneration) return@launch
+                val catalogError = failure.toCatalogError()
+                val clearCachedMovie = catalogError is CatalogError.NotFound ||
+                    catalogError is CatalogError.InvalidQuery ||
+                    catalogError is CatalogError.InvalidResponse
                 mutableState.value = mutableState.value.copy(
+                    movie = if (clearCachedMovie) null else mutableState.value.movie,
+                    showtimes = emptyList(),
+                    startedOnDateCount = 0,
                     isLoading = false,
                     isRefreshing = false,
-                    error = failure.toCatalogError(),
+                    error = catalogError,
                 )
             }
         }

@@ -105,6 +105,17 @@ class ShowtimeViewModelTest {
         status = MovieStatus.ACTIVE,
     )
 
+    private val futureShowtime12 = ShowtimeDto(
+        showtimeId = 12,
+        movieId = 2,
+        roomId = 1,
+        startTime = "2026-12-20T17:00:00+07:00",
+        endTime = "2026-12-20T19:28:00+07:00",
+        standardPrice = 75_000L,
+        vipPrice = 110_000L,
+        status = ShowtimeStatus.SCHEDULED,
+    )
+
     private suspend fun withTestScope(block: suspend (CoroutineScope) -> Unit) {
         val job = SupervisorJob()
         val scope = CoroutineScope(Dispatchers.Unconfined + job)
@@ -130,7 +141,7 @@ class ShowtimeViewModelTest {
                         showtimeId = 10,
                         movieId = 2,
                         roomId = 1,
-                        startTime = "2026-12-21T00:30:00+07:00", // Already started at 01:00
+                        startTime = "2026-12-21T00:30:00+07:00",
                         endTime = "2026-12-21T02:58:00+07:00",
                         standardPrice = 75_000L,
                         vipPrice = 110_000L,
@@ -140,7 +151,7 @@ class ShowtimeViewModelTest {
                         showtimeId = 12,
                         movieId = 2,
                         roomId = 1,
-                        startTime = "2026-12-21T17:00:00+07:00", // Future SCHEDULED
+                        startTime = "2026-12-21T17:00:00+07:00",
                         endTime = "2026-12-21T19:28:00+07:00",
                         standardPrice = 75_000L,
                         vipPrice = 110_000L,
@@ -150,7 +161,7 @@ class ShowtimeViewModelTest {
                         showtimeId = 13,
                         movieId = 2,
                         roomId = 2,
-                        startTime = "2026-12-21T20:00:00+07:00", // Future but CANCELLED
+                        startTime = "2026-12-21T20:00:00+07:00",
                         endTime = "2026-12-21T22:28:00+07:00",
                         standardPrice = 85_000L,
                         vipPrice = 120_000L,
@@ -175,6 +186,7 @@ class ShowtimeViewModelTest {
                 assertEquals("Inception", state.movie?.title)
                 assertEquals(listOf(12), state.showtimes.map { it.showtimeId })
                 assertEquals(1, state.startedOnDateCount)
+                assertTrue(state.canSelectShowtimes)
                 assertEquals(
                     listOf(
                         FakeShowtimeSource.Query(
@@ -205,18 +217,7 @@ class ShowtimeViewModelTest {
             val movieSource = FakeMovieSource { inception }
             val showtimeSource = FakeShowtimeSource { _, date, _, _ ->
                 when (date) {
-                    LocalDate.of(2026, 12, 20) -> listOf(
-                        ShowtimeDto(
-                            showtimeId = 12,
-                            movieId = 2,
-                            roomId = 1,
-                            startTime = "2026-12-20T17:00:00+07:00",
-                            endTime = "2026-12-20T19:28:00+07:00",
-                            standardPrice = 75_000L,
-                            vipPrice = 110_000L,
-                            status = ShowtimeStatus.SCHEDULED,
-                        ),
-                    )
+                    LocalDate.of(2026, 12, 20) -> listOf(futureShowtime12)
                     LocalDate.of(2026, 12, 21) -> withContext(NonCancellable) { staleDec21Gate.await() }
                     LocalDate.of(2026, 12, 22) -> emptyList()
                     else -> emptyList()
@@ -233,7 +234,6 @@ class ShowtimeViewModelTest {
             assertEquals(listOf(12), viewModel.state.value.showtimes.map { it.showtimeId })
             assertEquals(1, movieSource.movieCalls)
 
-            // Switch rapidly from Dec 21 to Dec 22 before Dec 21 resolves.
             viewModel.selectDate(LocalDate.of(2026, 12, 21))
             viewModel.selectDate(LocalDate.of(2026, 12, 22))
             yield()
@@ -243,7 +243,6 @@ class ShowtimeViewModelTest {
             assertEquals(0, viewModel.state.value.startedOnDateCount)
             assertEquals(1, movieSource.movieCalls)
 
-            // Late Dec 21 response must not overwrite Dec 22 empty state.
             staleDec21Gate.complete(
                 listOf(
                     ShowtimeDto(
@@ -269,23 +268,9 @@ class ShowtimeViewModelTest {
     @Test
     fun validateSelectionBlocksScreeningThatStartsWhileScreenRemainsOpen() = runBlocking {
         withTestScope { scope ->
-            // 10:00:00Z == 17:00:00+07:00
             val clock = MutableClock(Instant.parse("2026-12-20T09:55:00Z"))
             val movieSource = FakeMovieSource { inception }
-            val showtimeSource = FakeShowtimeSource { _, _, _, _ ->
-                listOf(
-                    ShowtimeDto(
-                        showtimeId = 12,
-                        movieId = 2,
-                        roomId = 1,
-                        startTime = "2026-12-20T17:00:00+07:00",
-                        endTime = "2026-12-20T19:28:00+07:00",
-                        standardPrice = 75_000L,
-                        vipPrice = 110_000L,
-                        status = ShowtimeStatus.SCHEDULED,
-                    ),
-                )
-            }
+            val showtimeSource = FakeShowtimeSource { _, _, _, _ -> listOf(futureShowtime12) }
 
             val viewModel = ShowtimeViewModel(
                 movieId = 2,
@@ -297,7 +282,6 @@ class ShowtimeViewModelTest {
             assertTrue(viewModel.validateSelection(12))
             assertNull(viewModel.state.value.selectionNotice)
 
-            // Advance clock to exact start time (17:00 +07:00): selection must now be rejected.
             clock.currentInstant = Instant.parse("2026-12-20T10:00:00Z")
             assertFalse(viewModel.validateSelection(12))
             assertTrue(viewModel.state.value.showtimes.isEmpty())
@@ -325,6 +309,7 @@ class ShowtimeViewModelTest {
                 coroutineScope = scope,
             )
             assertTrue(invalidVm.state.value.isMovieUnavailable)
+            assertFalse(invalidVm.state.value.canSelectShowtimes)
             assertEquals(0, movieSource.movieCalls)
 
             val notFoundVm = ShowtimeViewModel(
@@ -335,6 +320,7 @@ class ShowtimeViewModelTest {
                 coroutineScope = scope,
             )
             assertTrue(notFoundVm.state.value.isMovieUnavailable)
+            assertFalse(notFoundVm.state.value.canSelectShowtimes)
             assertFalse(notFoundVm.state.value.error?.canRetry == true)
             notFoundVm.retry()
             assertEquals(1, movieSource.movieCalls)
@@ -347,21 +333,17 @@ class ShowtimeViewModelTest {
                 coroutineScope = scope,
             )
             assertTrue(inactiveVm.state.value.isMovieUnavailable)
+            assertFalse(inactiveVm.state.value.canSelectShowtimes)
             assertTrue(showtimeSource.queries.isEmpty())
 
             var failSchedule = true
             val retryShowtimeSource = FakeShowtimeSource { _, _, _, _ ->
                 if (failSchedule) throw NetworkFailure(NetworkError.Connection)
                 listOf(
-                    ShowtimeDto(
+                    futureShowtime12.copy(
                         showtimeId = 15,
-                        movieId = 2,
-                        roomId = 1,
                         startTime = "2026-12-20T19:00:00+07:00",
                         endTime = "2026-12-20T21:28:00+07:00",
-                        standardPrice = 75_000L,
-                        vipPrice = 110_000L,
-                        status = ShowtimeStatus.SCHEDULED,
                     ),
                 )
             }
@@ -373,10 +355,109 @@ class ShowtimeViewModelTest {
                 coroutineScope = scope,
             )
             assertTrue(retryVm.state.value.error is CatalogError.Transient)
+            assertFalse(retryVm.state.value.canSelectShowtimes)
             failSchedule = false
             retryVm.retry()
             assertNull(retryVm.state.value.error)
+            assertTrue(retryVm.state.value.canSelectShowtimes)
             assertEquals(listOf(15), retryVm.state.value.showtimes.map { it.showtimeId })
+        }
+    }
+
+    @Test
+    fun blocksShowtimeSelectionFromStaleDataDuringRefreshAndAfterUnavailableOrErrorResponses() = runBlocking {
+        withTestScope { scope ->
+            val clock = MutableClock(Instant.parse("2026-12-20T05:00:00Z"))
+            val movieSource = FakeMovieSource { inception }
+            val showtimeSource = FakeShowtimeSource { _, _, _, _ -> listOf(futureShowtime12) }
+
+            val viewModel = ShowtimeViewModel(
+                movieId = 2,
+                movieRepository = movieSource,
+                showtimeRepository = showtimeSource,
+                clock = clock,
+                coroutineScope = scope,
+            )
+            assertTrue(viewModel.state.value.canSelectShowtimes)
+            assertTrue(viewModel.validateSelection(12))
+
+            // 1. During in-flight refresh, stale showtimes are retained visually under progress bar,
+            //    but selection MUST be blocked.
+            val refreshGate = CompletableDeferred<List<ShowtimeDto>>()
+            showtimeSource.onShowtimes = { _, _, _, _ -> refreshGate.await() }
+            viewModel.refresh()
+            assertTrue(viewModel.state.value.isRefreshing)
+            assertEquals(listOf(12), viewModel.state.value.showtimes.map { it.showtimeId })
+            assertFalse(viewModel.state.value.canSelectShowtimes)
+            assertFalse(viewModel.validateSelection(12))
+
+            // 2. Refresh fails with transient 503 error: stale showtimes are cleared and unselectable.
+            refreshGate.completeExceptionally(
+                NetworkFailure(
+                    NetworkError.Http(503, ApiErrorDto("SERVICE_UNAVAILABLE", "down")),
+                ),
+            )
+            yield()
+            assertFalse(viewModel.state.value.isRefreshing)
+            assertTrue(viewModel.state.value.error is CatalogError.Transient)
+            assertTrue(viewModel.state.value.showtimes.isEmpty())
+            assertFalse(viewModel.state.value.canSelectShowtimes)
+            assertFalse(viewModel.validateSelection(12))
+
+            // Recover back to loaded state.
+            showtimeSource.onShowtimes = { _, _, _, _ -> listOf(futureShowtime12) }
+            viewModel.retry()
+            assertTrue(viewModel.state.value.canSelectShowtimes)
+            assertTrue(viewModel.validateSelection(12))
+
+            // 3. Refresh discovers movie was deactivated (INACTIVE): clears stale showtimes & blocks selection.
+            movieSource.onMovie = { inception.copy(status = MovieStatus.INACTIVE) }
+            viewModel.refresh()
+            assertTrue(viewModel.state.value.isMovieUnavailable)
+            assertTrue(viewModel.state.value.showtimes.isEmpty())
+            assertFalse(viewModel.state.value.canSelectShowtimes)
+            assertFalse(viewModel.validateSelection(12))
+
+            // 4. Refresh encounters 404 MOVIE_NOT_FOUND after having loaded future showtime 12.
+            val movie404Source = FakeMovieSource { inception }
+            val vm404 = ShowtimeViewModel(
+                movieId = 2,
+                movieRepository = movie404Source,
+                showtimeRepository = FakeShowtimeSource { _, _, _, _ -> listOf(futureShowtime12) },
+                clock = clock,
+                coroutineScope = scope,
+            )
+            assertTrue(vm404.validateSelection(12))
+            movie404Source.onMovie = {
+                throw NetworkFailure(
+                    NetworkError.Http(404, ApiErrorDto("MOVIE_NOT_FOUND", "deleted")),
+                )
+            }
+            vm404.refresh()
+            assertNull(vm404.state.value.movie)
+            assertTrue(vm404.state.value.isMovieUnavailable)
+            assertTrue(vm404.state.value.showtimes.isEmpty())
+            assertFalse(vm404.state.value.canSelectShowtimes)
+            assertFalse(vm404.validateSelection(12))
+
+            // 5. Refresh returns invalid showtime response (non-positive price / malformed payload).
+            val invalidShowtimeSource = FakeShowtimeSource { _, _, _, _ -> listOf(futureShowtime12) }
+            val vmInvalid = ShowtimeViewModel(
+                movieId = 2,
+                movieRepository = FakeMovieSource { inception },
+                showtimeRepository = invalidShowtimeSource,
+                clock = clock,
+                coroutineScope = scope,
+            )
+            assertTrue(vmInvalid.validateSelection(12))
+            invalidShowtimeSource.onShowtimes = { _, _, _, _ ->
+                listOf(futureShowtime12.copy(standardPrice = 0L))
+            }
+            vmInvalid.refresh()
+            assertEquals(CatalogError.InvalidResponse, vmInvalid.state.value.error)
+            assertTrue(vmInvalid.state.value.showtimes.isEmpty())
+            assertFalse(vmInvalid.state.value.canSelectShowtimes)
+            assertFalse(vmInvalid.validateSelection(12))
         }
     }
 }

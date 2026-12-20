@@ -56,7 +56,11 @@ fun MovieDetailRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     MovieDetailScreen(
         state = state,
-        onShowtimes = onShowtimes,
+        onShowtimes = { targetMovieId ->
+            if (viewModel.validateShowtimeNavigation()) {
+                onShowtimes(targetMovieId)
+            }
+        },
         onBack = onBack,
         onRetry = viewModel::retry,
         onRefresh = viewModel::refresh,
@@ -213,17 +217,30 @@ fun MovieDetailScreen(
                     }
                 }
 
-                if (!state.canSelectShowtime) {
-                    Text(
-                        text = "This movie is currently inactive and unavailable for booking.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                when {
+                    movie.status != MovieStatus.ACTIVE -> {
+                        Text(
+                            text = "This movie is currently inactive and unavailable for booking.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    state.error != null -> {
+                        Text(
+                            text = "Refresh movie details before selecting a showtime.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
 
                 PrimaryButton(
                     label = "Select Showtime",
-                    onClick = { onShowtimes(movie.movieId) },
+                    onClick = {
+                        if (state.canSelectShowtime) {
+                            onShowtimes(movie.movieId)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = state.canSelectShowtime,
                 )

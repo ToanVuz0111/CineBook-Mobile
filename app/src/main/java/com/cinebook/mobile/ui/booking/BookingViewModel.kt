@@ -14,7 +14,6 @@ import com.cinebook.mobile.data.repository.BookingDataSource
 import com.cinebook.mobile.navigation.BookingFlow
 import java.time.Duration
 import java.time.Instant
-import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -385,11 +384,7 @@ class BookingViewModel(
         NetworkError.InvalidResponse -> "CineBook returned an unexpected response."
     }
 
-    private fun parseInstant(value: String): Instant = try {
-        Instant.parse(value)
-    } catch (_: DateTimeParseException) {
-        OffsetDateTime.parse(value).toInstant()
-    }
+    private fun parseInstant(value: String): Instant = parseServerInstant(value)
 
     private companion object {
         const val SHOWTIME_ID = "showtimeId"

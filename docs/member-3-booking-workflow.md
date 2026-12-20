@@ -13,7 +13,7 @@ This is the working checklist for Member 3 (M3), aligned with [CineBook Mobile.m
 
 ## Starting point and workflow
 
-At implementation start, local `main` was clean at `49a688e`; remote `feature/booking-tickets` pointed at the reviewed foundation merge (`44eae60`). B01–B04 were delivered at `50b5712` on `feature/booking-tickets`; current recovery hardening is an uncommitted follow-up based on that reviewed checkpoint. Do not push without an explicit request. Never force-push or discard branch commits. Follow the branch handoff guidance in [mobile-team-onboarding.md](./mobile-team-onboarding.md).
+At implementation start, local `main` was clean at `49a688e`; remote `feature/booking-tickets` pointed at the reviewed foundation merge (`44eae60`). B01–B04 were delivered at `50b5712` and recovery hardening followed at `8ba5f30` on `feature/booking-tickets`; B05–B06 are the current uncommitted follow-up on top of that checkpoint. Do not push without an explicit request. Never force-push or discard branch commits. Follow the branch handoff guidance in [mobile-team-onboarding.md](./mobile-team-onboarding.md).
 
 Keep commits scoped to M3-owned files. Do not edit M1-owned shared files to make a local preview work; use a feature preview or test host. M2 hands off a positive `showtimeId`; M1 owns official route wiring. Ask M1 to integrate the completed feature and run combined-build checks. Commit/push only when explicitly requested.
 
@@ -26,13 +26,13 @@ Statuses below reflect implementation and verification separately. A written tes
 - [x] Confirm `git status`, current branch, upstream and branch-only commits; preserve any existing work.
 - [x] Read the source brief, requirements, integration contract, architecture, test plan and database fixture guide.
 - [x] Confirm Android SDK 37 and an API 37 emulator are available.
-- [ ] Run the checks with JDK 25 as required by the test plan; the available runtime used so far is JDK 21.0.11.
+- [x] Run the checks with JDK 25 as required by the test plan; validated on 2026-12-20 with `C:\Program Files\Java\jdk-25` (an earlier Gradle daemon picked a broken extension JRE and was stopped first).
 - [ ] Confirm backend reachability and `CineBook_Mobile_Test` health before any write.
 - [ ] Identify a future scheduled showtime and available seats from live reads; do not assume documented fixture IDs remain valid.
 - [ ] Obtain two disposable Customer identities for contention/ownership checks; only share a backend/database for the concurrency test.
 - **Exit:** agreed feature branch is based on the reviewed foundation; test target is positively identified as isolated; no secrets or auth material are added to source/evidence.
 
-**Current status:** Android SDK API 37 and `Medium_Phone_API_37.0` are available at the SDK path supplied by the user; validation used process-local environment variables and did not create `local.properties`. The installed Java runtime is JDK 21.0.11, so JDK 25 validation remains outstanding. No backend/database writes or live fixture checks have been performed.
+**Current status:** Android SDK API 37 and `Medium_Phone_API_37.0` are available; validation uses process-local `ANDROID_HOME` pointing at the user SDK and does not create `local.properties`. B01–B06 checks have run on JDK 25 and the API 37 emulator. No backend/database writes or live fixture checks have been performed for B05/B06; disposable booking evidence is still pending a live run.
 
 ### Phase 1 — B01: Booking Data Layer (estimate 1–2h)
 
@@ -79,7 +79,7 @@ Statuses below reflect implementation and verification separately. A written tes
 - [x] Preserve the selected simulated payment outcome and seat draft after a definitive rejection and process recreation.
 - [x] Add instrumentation test source for rapid confirmation, cancelled/prior bookings, multiple matches, delayed completion, inconclusive reads, payment failure, stale-seat conflict, session expiry, saved-state restoration and no-resubmit behavior.
 - [x] Run B04 tests, including payment failure and session-expiry cases, on an Android SDK/device.
-- **Status:** B04 recovery tests passed on API 37, including cancelled/prior bookings, delayed completion, ambiguous matches, payment failure, session expiry, duplicate confirmation and saved-state recreation. The Android instrumentation report has 0 failures and 2 skipped opt-in integration tests. No server idempotency key or booking-attempt status endpoint exists in the current contract; an inconclusive write must remain blocked from retry until M1 coordinates a server-side resolution contract. B05 Success UI and official navigation are deliberately not included in this task.
+- **Status:** B04 recovery tests passed on API 37, including cancelled/prior bookings, delayed completion, ambiguous matches, payment failure, session expiry, duplicate confirmation and saved-state recreation. The Android instrumentation report has 0 failures and 2 skipped opt-in integration tests. No server idempotency key or booking-attempt status endpoint exists in the current contract; an inconclusive write must remain blocked from retry until M1 coordinates a server-side resolution contract. B05 Success UI landed separately in Phase 3.5; official navigation wiring remains with M1.
 
 ### M1 integration request — preserve unresolved booking state
 
@@ -87,15 +87,35 @@ Statuses below reflect implementation and verification separately. A written tes
 - If product behavior must allow leaving the flow, `SavedStateHandle` on a graph entry is not sufficient after that entry is removed. M1 must coordinate an account-scoped durable pending-attempt record and require reconciliation before a new booking can start. Do not store credentials, cookies or CSRF data.
 - After a definitive confirmation, M1 may navigate to Success with the returned `bookingId` and remove the booking draft graph. Do not make shared navigation changes from the M3 branch.
 
+### M1 integration request — B05/B06 route wiring and container entry points
+
+- Construct one `BookingRepository(container.session)` (for example `val bookings: BookingDataSource` in `AppContainer`) so the shared session remains the only network owner. M3 repositories already accept the `BookingDataSource` constructor contract.
+- Wire `Destination.Success` (arg key `bookingId`) with a destination-scoped `viewModelFactory { initializer { BookingSuccessViewModel(destinationEntry.savedStateHandle, container.bookings) } }`. Collect `state` with `collectAsStateWithLifecycle()` and pass `BookingSuccessScreen(state, onRetry = model::retry, onOpenTicketDetail = { id -> nav.navigate(Destination.Ticket.withId(id)) }, onOpenMyTickets = { nav.navigate(Destination.Tickets.route) })`. Replace the Success placeholder graph entry, do not stack Success inside `BookingFlow` — confirmation must remove the draft graph.
+- Wire the `Destination.Tickets` tab with `TicketsViewModel(entry.savedStateHandle, container.bookings)` and `MyTicketsScreen(state, onQueryChange = model::setQuery, onSubmitSearch = model::submitSearch, onLoadMore = model::loadMore, onRefresh = model::refresh, onBookingSelected = { id -> nav.navigate(Destination.Ticket.withId(id)) })`. The ViewModel persists only the search query under key `ticketsSearchQuery`; account data is never cached beyond the destination scope, so the existing identity-keyed shell reset clears it.
+- Seat/Checkout wiring is unchanged from the B02–B04 handoff: one graph-scoped `BookingViewModel(parentEntry.savedStateHandle, container.bookings)` shared by both children of `BookingFlow.route`.
+
+### Phase 3.5 — B05: Booking success screen (estimate 1–2h)
+
+- [x] Add a destination-scoped `BookingSuccessViewModel(SavedStateHandle, BookingDataSource)` that reads the positive `bookingId` nav argument (key `bookingId`) and loads `GET bookings/{id}` through the shared booking repository.
+- [x] Render the server's own booking detail only: ticket seat codes with server ticket prices, the server `totalAmount` total, status text next to the raw server status, movie title and showtime time formatted in Asia/Ho_Chi_Minh. Never recompute the total client-side.
+- [x] Provide explicit loading, failed and content states; a failed read offers an explicit retry because detail reads are repeatable. Booking and payment writes are never replayed from this screen.
+- [x] Map 403 `ACCESS_DENIED` and 404 `BOOKING_NOT_FOUND` to a neutral "not available for your account" message without caching or echoing private detail content; keep `bookingId` visible so the Customer can still reach history.
+- [x] Expose the confirmed `bookingId` for M1 wiring: `onOpenTicketDetail(bookingId)` → `Destination.Ticket.withId(bookingId)` and `onOpenMyTickets()` → `Destination.Tickets`.
+- [x] Share one M3 presentation-format helper (`cinemaMoney`, `parseServerInstant`, `formatCinemaDateTime`, `bookingStatusText`) between booking and ticket screens; seat/checkout screens now use it too.
+- [x] Add instrumentation tests for server prices/total/bookingId, safe-read retry after a connection failure, and neutral 403/404 ownership denials.
+- **Status:** implemented and verified on API 37; official route registration remains with M1 (I04). `BookingSuccessViewModelTest`: 3/3 passed.
+- **Exit:** Success shows only server-decided values and the bookingId handoff is unambiguous for detail and history navigation.
+
 ### Phase 4 — B06/B07: History and ticket detail (estimate 3–5h)
 
-- [ ] Implement Customer history with `GET bookings/me`, newest-first server ordering, page/size handling, title search, page reset on query changes and stale-response protection.
-- [ ] Provide distinct loading, empty, retryable read error and populated states. Search is capped at 200 characters; page size must be within 1–100.
-- [ ] Display movie title, booking ID, showtime in `Asia/Ho_Chi_Minh`, total in VND, status and a clear detail action.
+- [x] Implement Customer history with `GET bookings/me`, newest-first server ordering, page/size handling, title search, page reset on query changes and stale-response protection.
+- [x] Provide distinct loading, empty, retryable read error and populated states. Search is capped at 200 characters; page size must be within 1–100.
+- [x] Display movie title, booking ID, showtime in `Asia/Ho_Chi_Minh`, total in VND, status and a clear detail action.
 - [ ] Implement detail by booking ID; show booking, tickets (ticket ID, seat code, price) and payment/refund postings once each. No QR feature.
-- [ ] Keep user-specific history/detail state scoped to current Customer and clear it when identity changes/logout. Do not share a process-wide booking cache across accounts.
-- [ ] Handle 403 `ACCESS_DENIED` and 404 `BOOKING_NOT_FOUND` without leaking cached private details; offer a safe return to history.
-- [ ] Add tests for pagination/search, empty/error/retry, stale responses, detail mapping, payment/refund display, ownership error and account-state clearing.
+- [x] Keep user-specific history/detail state scoped to current Customer and clear it when identity changes/logout. Do not share a process-wide booking cache across accounts. (B06: state lives only in the destination-scoped `TicketsViewModel`; the shell rebuilds navigation on identity change, so no account data survives a reset.)
+- [x] Handle 403 `ACCESS_DENIED` and 404 `BOOKING_NOT_FOUND` without leaking cached private details; offer a safe return to history. (B06: history read errors surface neutral retryable messages; detail-screen ownership handling lands with B07.)
+- [x] Add tests for pagination/search, empty/error/retry, stale responses, detail mapping, payment/refund display, ownership error and account-state clearing. (B07-specific detail/payment-refund/ownership tests remain open with that task.)
+- **Status:** B06 implemented and verified on API 37 (`TicketsViewModelTest`: 8/8 passed; plus 5 JVM format tests). B07 detail screen, payment/refund rows and their ownership tests are the next open task. Official `tickets` tab route registration remains with M1 (I04).
 - **Exit:** history and detail show server data for the signed-in Customer only and handle empty, network, unauthorized and missing-record cases.
 
 ### Phase 5 — B08: Cancellation and refund (estimate 2h)
@@ -148,3 +168,4 @@ B06 and the initial B07 implementation can proceed after B01 and in parallel wit
 | 2026-12-19 | Planning baseline | Complete | `main` / `49a688e` | Read-only repo, ownership, contract and test-plan inspection | No implementation or tests run; M3 tasks remain not started. |
 | 2026-12-19 | B01–B04 implementation | Implemented; verification blocked | `feature/booking-tickets` / `50b5712` | `.\gradlew.bat :app:compileDebugKotlin` attempted; stopped before compilation because Android SDK location is not configured | Added M3 DTO/API/repository, seat/checkout UI and ViewModel, one-submit/outcome-unknown handling, and focused test sources. No database or backend writes. |
 | 2026-12-19 | Recovery hardening and local verification | Implemented; local checks passed | `feature/booking-tickets` / worktree based on `50b5712` | `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:connectedDebugAndroidTest`; `git diff --check` — passed. Instrumentation XML: 22 cases, 0 failures, 2 skipped; all 16 `BookingViewModelTest` cases passed. | Ran with JDK 21.0.11 and API 37 emulator; JDK 25 plan compliance is still pending. Backend/auth integration cases were skipped by opt-in. No live backend/database writes. No shared navigation/backend changes; `local.properties` was not created. |
+| 2026-12-20 | B05 + B06 implementation and verification | Implemented; local checks passed on JDK 25 | `feature/booking-tickets` / worktree at `8ba5f30` plus uncommitted M3-scoped changes | With `JAVA_HOME=C:\Program Files\Java\jdk-25` and process-local `ANDROID_HOME`: `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` — passed (27 JVM tests, lint report written, 0 lint errors); `.\gradlew.bat :app:connectedDebugAndroidTest` — passed on `Medium_Phone_API_37.0` (Android 17): 33 cases, 0 failures, 2 opt-in skips (`isolatedCustomerJourney`, `readOnlyBackendHealth`). New suites: `BookingSuccessViewModelTest` 3/3, `TicketsViewModelTest` 8/8, JVM `PresentationFormatTest` 5/5. `git status --short --untracked-files=all`, `git diff` and `git diff --check` reviewed; only M3-owned files changed (`ui/booking`, `ui/tickets`, matching test sources and this tracker). | Live backend cases R6–R9 for success/history remain pending a running isolated backend, so they stay BLOCKED here; fixture IDs from the onboarding guide were not reused. No commits/pushes were made; commit requires an explicit request. |

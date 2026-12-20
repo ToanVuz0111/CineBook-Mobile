@@ -18,6 +18,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+internal fun MovieDto.isValidForId(expectedMovieId: Int): Boolean =
+    expectedMovieId > 0 &&
+        movieId == expectedMovieId &&
+        title.isNotBlank() &&
+        durationMinutes > 0 &&
+        (status == MovieStatus.ACTIVE || status == MovieStatus.INACTIVE)
+
 data class MovieDetailUiState(
     val movieId: Int,
     val movie: MovieDto? = null,
@@ -26,10 +33,18 @@ data class MovieDetailUiState(
     val error: CatalogError? = null,
 ) {
     val isNotFound: Boolean
-        get() = error is CatalogError.NotFound || error is CatalogError.InvalidQuery
+        get() = movieId <= 0 ||
+            error is CatalogError.NotFound ||
+            error is CatalogError.InvalidQuery
 
     val canSelectShowtime: Boolean
-        get() = movie?.status == MovieStatus.ACTIVE
+        get() = !isLoading &&
+            !isRefreshing &&
+            error == null &&
+            !isNotFound &&
+            movie != null &&
+            movie.isValidForId(movieId) &&
+            movie.status == MovieStatus.ACTIVE
 }
 
 class MovieDetailViewModel(
@@ -70,6 +85,9 @@ class MovieDetailViewModel(
         fetchDetail(isRefresh = current.movie != null)
     }
 
+    fun validateShowtimeNavigation(): Boolean =
+        loadJob?.isActive != true && mutableState.value.canSelectShowtime
+
     private fun fetchDetail(isRefresh: Boolean) {
         if (loadJob?.isActive == true) return
         val current = mutableState.value
@@ -82,6 +100,15 @@ class MovieDetailViewModel(
         loadJob = scope.launch {
             try {
                 val detail = repository.movie(movieId)
+                if (!detail.isValidForId(movieId)) {
+                    mutableState.value = mutableState.value.copy(
+                        movie = null,
+                        isLoading = false,
+                        isRefreshing = false,
+                        error = CatalogError.InvalidResponse,
+                    )
+                    return@launch
+                }
                 mutableState.value = mutableState.value.copy(
                     movie = detail,
                     isLoading = false,
@@ -89,10 +116,15 @@ class MovieDetailViewModel(
                     error = null,
                 )
             } catch (failure: NetworkFailure) {
+                val catalogError = failure.toCatalogError()
+                val clearCachedMovie = catalogError is CatalogError.NotFound ||
+                    catalogError is CatalogError.InvalidQuery ||
+                    catalogError is CatalogError.InvalidResponse
                 mutableState.value = mutableState.value.copy(
+                    movie = if (clearCachedMovie) null else mutableState.value.movie,
                     isLoading = false,
                     isRefreshing = false,
-                    error = failure.toCatalogError(),
+                    error = catalogError,
                 )
             }
         }

@@ -44,6 +44,15 @@ private class FakeDetailCatalogSource(
 }
 
 class MovieDetailViewModelTest {
+    private val activeInception = MovieDto(
+        movieId = 2,
+        title = "Inception",
+        durationMinutes = 148,
+        releaseDate = "2010-07-16",
+        genres = listOf("Action", "Science Fiction"),
+        status = MovieStatus.ACTIVE,
+    )
+
     private suspend fun withTestScope(block: suspend (CoroutineScope) -> Unit) {
         val job = SupervisorJob()
         val scope = CoroutineScope(Dispatchers.Unconfined + job)
@@ -62,22 +71,17 @@ class MovieDetailViewModelTest {
 
             val activeVm = MovieDetailViewModel(movieId = 2, repository = source, coroutineScope = scope)
             assertTrue(activeVm.state.value.isLoading)
+            assertFalse(activeVm.state.value.canSelectShowtime)
+            assertFalse(activeVm.validateShowtimeNavigation())
             assertEquals(listOf(2), source.requestedIds)
 
-            val inception = MovieDto(
-                movieId = 2,
-                title = "Inception",
-                durationMinutes = 148,
-                releaseDate = "2010-07-16",
-                genres = listOf("Action", "Science Fiction"),
-                status = MovieStatus.ACTIVE,
-            )
-            gate.complete(inception)
+            gate.complete(activeInception)
             yield()
 
             assertFalse(activeVm.state.value.isLoading)
-            assertEquals(inception, activeVm.state.value.movie)
+            assertEquals(activeInception, activeVm.state.value.movie)
             assertTrue(activeVm.state.value.canSelectShowtime)
+            assertTrue(activeVm.validateShowtimeNavigation())
             assertNull(activeVm.state.value.error)
 
             val inactiveMovie = MovieDto(
@@ -98,6 +102,7 @@ class MovieDetailViewModelTest {
             assertEquals(inactiveMovie, inactiveVm.state.value.movie)
             assertNull(inactiveVm.state.value.movie?.releaseDate)
             assertFalse(inactiveVm.state.value.canSelectShowtime)
+            assertFalse(inactiveVm.validateShowtimeNavigation())
         }
     }
 
@@ -113,6 +118,7 @@ class MovieDetailViewModelTest {
             val invalidIdVm = MovieDetailViewModel(movieId = 0, repository = source, coroutineScope = scope)
             assertFalse(invalidIdVm.state.value.isLoading)
             assertTrue(invalidIdVm.state.value.isNotFound)
+            assertFalse(invalidIdVm.state.value.canSelectShowtime)
             assertTrue(source.requestedIds.isEmpty())
 
             val notFoundVm = MovieDetailViewModel(movieId = 404, repository = source, coroutineScope = scope)
@@ -120,6 +126,7 @@ class MovieDetailViewModelTest {
             assertTrue(notFoundVm.state.value.isNotFound)
             assertTrue(notFoundVm.state.value.error is CatalogError.NotFound)
             assertFalse(notFoundVm.state.value.error?.canRetry == true)
+            assertFalse(notFoundVm.state.value.canSelectShowtime)
 
             notFoundVm.retry()
             assertEquals(listOf(404), source.requestedIds)
@@ -146,17 +153,21 @@ class MovieDetailViewModelTest {
             val viewModel = MovieDetailViewModel(movieId = 1, repository = source, coroutineScope = scope)
             assertTrue(viewModel.state.value.error is CatalogError.Transient)
             assertTrue(viewModel.state.value.error?.canRetry == true)
+            assertFalse(viewModel.state.value.canSelectShowtime)
 
             shouldFail = false
             viewModel.retry()
             assertEquals(initialMovie, viewModel.state.value.movie)
             assertNull(viewModel.state.value.error)
+            assertTrue(viewModel.state.value.canSelectShowtime)
 
             val refreshGate = CompletableDeferred<MovieDto>()
             source.onMovie = { refreshGate.await() }
             viewModel.refresh()
             assertTrue(viewModel.state.value.isRefreshing)
             assertEquals(initialMovie, viewModel.state.value.movie)
+            assertFalse(viewModel.state.value.canSelectShowtime)
+            assertFalse(viewModel.validateShowtimeNavigation())
 
             val updatedMovie = initialMovie.copy(durationMinutes = 170)
             refreshGate.complete(updatedMovie)
@@ -164,6 +175,115 @@ class MovieDetailViewModelTest {
 
             assertFalse(viewModel.state.value.isRefreshing)
             assertEquals(170, viewModel.state.value.movie?.durationMinutes)
+            assertTrue(viewModel.state.value.canSelectShowtime)
+            assertTrue(viewModel.validateShowtimeNavigation())
+        }
+    }
+
+    @Test
+    fun cachedActiveMovieCannotNavigateToShowtimesAfter404InvalidResponseOrRefreshFailure() = runBlocking {
+        withTestScope { scope ->
+            // 1. Cached ACTIVE movie -> refresh returns 404 MOVIE_NOT_FOUND
+            val source404 = FakeDetailCatalogSource { activeInception }
+            val vm404 = MovieDetailViewModel(movieId = 2, repository = source404, coroutineScope = scope)
+            assertTrue(vm404.state.value.canSelectShowtime)
+            assertTrue(vm404.validateShowtimeNavigation())
+
+            source404.onMovie = {
+                throw NetworkFailure(
+                    NetworkError.Http(404, ApiErrorDto("MOVIE_NOT_FOUND", "deleted")),
+                )
+            }
+            vm404.refresh()
+            assertNull(vm404.state.value.movie)
+            assertTrue(vm404.state.value.isNotFound)
+            assertFalse(vm404.state.value.canSelectShowtime)
+            assertFalse(vm404.validateShowtimeNavigation())
+
+            // 2. Cached ACTIVE movie -> refresh returns NetworkError.InvalidResponse (malformed JSON)
+            val sourceMalformed = FakeDetailCatalogSource { activeInception }
+            val vmMalformed = MovieDetailViewModel(
+                movieId = 2,
+                repository = sourceMalformed,
+                coroutineScope = scope,
+            )
+            assertTrue(vmMalformed.state.value.canSelectShowtime)
+
+            sourceMalformed.onMovie = { throw NetworkFailure(NetworkError.InvalidResponse) }
+            vmMalformed.refresh()
+            assertNull(vmMalformed.state.value.movie)
+            assertEquals(CatalogError.InvalidResponse, vmMalformed.state.value.error)
+            assertFalse(vmMalformed.state.value.canSelectShowtime)
+            assertFalse(vmMalformed.validateShowtimeNavigation())
+
+            // 3. Cached ACTIVE movie -> refresh returns semantically invalid MovieDto (unknown status / mismatched ID)
+            val sourceSemanticInvalid = FakeDetailCatalogSource { activeInception }
+            val vmSemanticInvalid = MovieDetailViewModel(
+                movieId = 2,
+                repository = sourceSemanticInvalid,
+                coroutineScope = scope,
+            )
+            assertTrue(vmSemanticInvalid.state.value.canSelectShowtime)
+
+            sourceSemanticInvalid.onMovie = { activeInception.copy(status = "ARCHIVED_UNKNOWN") }
+            vmSemanticInvalid.refresh()
+            assertNull(vmSemanticInvalid.state.value.movie)
+            assertEquals(CatalogError.InvalidResponse, vmSemanticInvalid.state.value.error)
+            assertFalse(vmSemanticInvalid.state.value.canSelectShowtime)
+            assertFalse(vmSemanticInvalid.validateShowtimeNavigation())
+
+            // 4. Cached ACTIVE movie -> refresh fails transiently (503): cached movie stays visible,
+            //    but canSelectShowtime must be false while error is unresolved.
+            var failTransient = true
+            val sourceTransient = FakeDetailCatalogSource { activeInception }
+            val vmTransient = MovieDetailViewModel(
+                movieId = 2,
+                repository = sourceTransient,
+                coroutineScope = scope,
+            )
+            sourceTransient.onMovie = {
+                if (failTransient) {
+                    throw NetworkFailure(
+                        NetworkError.Http(503, ApiErrorDto("SERVICE_UNAVAILABLE", "down")),
+                    )
+                }
+                activeInception
+            }
+            vmTransient.refresh()
+            assertEquals(activeInception, vmTransient.state.value.movie)
+            assertTrue(vmTransient.state.value.error is CatalogError.Transient)
+            assertFalse(vmTransient.state.value.canSelectShowtime)
+            assertFalse(vmTransient.validateShowtimeNavigation())
+
+            failTransient = false
+            vmTransient.retry()
+            assertTrue(vmTransient.state.value.canSelectShowtime)
+            assertTrue(vmTransient.validateShowtimeNavigation())
+
+            // 5. Direct UiState invariant checks even when constructed with cached ACTIVE movie + error
+            assertFalse(
+                MovieDetailUiState(
+                    movieId = 2,
+                    movie = activeInception,
+                    isLoading = false,
+                    error = CatalogError.NotFound("Missing", "MOVIE_NOT_FOUND"),
+                ).canSelectShowtime,
+            )
+            assertFalse(
+                MovieDetailUiState(
+                    movieId = 2,
+                    movie = activeInception,
+                    isLoading = false,
+                    error = CatalogError.InvalidResponse,
+                ).canSelectShowtime,
+            )
+            assertFalse(
+                MovieDetailUiState(
+                    movieId = 2,
+                    movie = activeInception.copy(movieId = 99),
+                    isLoading = false,
+                ).canSelectShowtime,
+            )
         }
     }
 }

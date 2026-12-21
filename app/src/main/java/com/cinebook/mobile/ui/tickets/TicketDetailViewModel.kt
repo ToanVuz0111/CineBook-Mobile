@@ -27,6 +27,7 @@ sealed interface CancelState {
     data object Submitting : CancelState
     data class OutcomeUnknown(val message: String) : CancelState
     data class Rejected(val message: String) : CancelState
+    data object Cancelled : CancelState
     data class Refunded(val refund: RefundDto) : CancelState
 }
 
@@ -74,9 +75,22 @@ class TicketDetailViewModel(
     fun retryDetail() = viewModelScope.launch { load() }
 
     fun promptCancel() {
-        if (mutableState.value.canRequestCancel) {
-            mutableState.value = mutableState.value.copy(cancel = CancelState.AwaitingConfirmation)
+        val current = mutableState.value
+        if (current.bookingStatus != "CONFIRMED" ||
+            (current.cancel !is CancelState.Idle && current.cancel !is CancelState.Rejected)
+        ) {
+            return
         }
+        val detail = (current.detail as? TicketDetailLoadState.Content)?.detail ?: return
+        val windowOpen = isCancellationWindowOpen(detail)
+        mutableState.value = current.copy(
+            cancelWindowOpen = windowOpen,
+            cancel = if (windowOpen) {
+                CancelState.AwaitingConfirmation
+            } else {
+                CancelState.Rejected("The cancellation window has closed.")
+            },
+        )
     }
 
     fun dismissCancel() {
@@ -88,8 +102,18 @@ class TicketDetailViewModel(
     /** Sends at most one POST per confirmed intent; a lost response stays unresolved. */
     fun confirmCancel() = viewModelScope.launch {
         if (mutableState.value.cancel !is CancelState.AwaitingConfirmation) return@launch
+        val current = mutableState.value
+        val detail = (current.detail as? TicketDetailLoadState.Content)?.detail
+        if (detail == null || !isCancellationWindowOpen(detail)) {
+            mutableState.value = current.copy(
+                cancel = CancelState.Rejected("The cancellation window has closed."),
+                cancelWindowOpen = false,
+            )
+            return@launch
+        }
         mutableState.value = mutableState.value.copy(cancel = CancelState.Submitting)
         handle[CANCEL_UNRESOLVED] = true
+        handle[CANCEL_CONFIRMED] = false
         handle[REFUND_AMOUNT] = null
         handle[REFUND_STATUS] = null
         try {
@@ -101,10 +125,18 @@ class TicketDetailViewModel(
             val message = failure.error.toCancelMessage()
             if (failure.error.isDefinitiveCancelRejection()) {
                 handle[CANCEL_UNRESOLVED] = false
-                mutableState.value = mutableState.value.copy(cancel = CancelState.Rejected(message))
-                if (failure.error.code() in DETAIL_REFRESH_CODES ||
+                if (failure.error.isAccessDenied()) {
+                    mutableState.value = mutableState.value.copy(
+                        detail = TicketDetailLoadState.Failed(failure.error.toDetailMessage()),
+                        cancel = CancelState.Rejected(message),
+                        cancelWindowOpen = false,
+                    )
+                } else {
+                    mutableState.value = mutableState.value.copy(cancel = CancelState.Rejected(message))
+                }
+                if (!failure.error.isAccessDenied() && (failure.error.code() in DETAIL_REFRESH_CODES ||
                     (failure.error as? NetworkError.Http)?.status == 404
-                ) {
+                )) {
                     load()
                 }
             } else {
@@ -124,12 +156,17 @@ class TicketDetailViewModel(
             val detail = repository.detail(bookingId)
             applyDetail(detail)
             if (detail.booking.status == "CANCELLED") {
-                val refundAmount = detail.payments
-                    .firstOrNull { it.paymentType == "REFUND" }?.amount
-                    ?: detail.booking.totalAmount
-                val refund = RefundDto(bookingId, "CANCELLED", refundAmount)
-                persistRefund(refund)
-                mutableState.value = mutableState.value.copy(cancel = CancelState.Refunded(refund))
+                val successfulRefund = detail.payments.firstOrNull {
+                    it.paymentType == "REFUND" && it.paymentStatus == SUCCESS_STATUS
+                }
+                if (successfulRefund != null) {
+                    val refund = RefundDto(bookingId, "CANCELLED", successfulRefund.amount)
+                    persistRefund(refund)
+                    mutableState.value = mutableState.value.copy(cancel = CancelState.Refunded(refund))
+                } else {
+                    persistCancellationWithoutRefund()
+                    mutableState.value = mutableState.value.copy(cancel = CancelState.Cancelled)
+                }
             } else {
                 mutableState.value = mutableState.value.copy(
                     cancel = CancelState.OutcomeUnknown(
@@ -158,17 +195,20 @@ class TicketDetailViewModel(
     }
 
     private fun applyDetail(detail: BookingDetailDto) {
+        mutableState.value = mutableState.value.copy(
+            detail = TicketDetailLoadState.Content(detail),
+            cancelWindowOpen = isCancellationWindowOpen(detail),
+        )
+    }
+
+    private fun isCancellationWindowOpen(detail: BookingDetailDto): Boolean {
         val startAt = try {
             parseServerInstant(detail.booking.startTime)
         } catch (_: RuntimeException) {
             null
         }
-        val windowOpen = detail.booking.status == "CONFIRMED" &&
+        return detail.booking.status == "CONFIRMED" &&
             startAt != null && Duration.between(clock(), startAt) >= CANCELLATION_CUTOFF
-        mutableState.value = mutableState.value.copy(
-            detail = TicketDetailLoadState.Content(detail),
-            cancelWindowOpen = windowOpen,
-        )
     }
 
     private fun restoredCancelState(handle: SavedStateHandle): CancelState {
@@ -180,17 +220,29 @@ class TicketDetailViewModel(
             )
             refundAmount != null && refundStatus != null ->
                 CancelState.Refunded(RefundDto(bookingId, refundStatus, refundAmount))
+            handle.get<Boolean>(CANCEL_CONFIRMED) == true -> CancelState.Cancelled
             else -> CancelState.Idle
         }
     }
 
     private fun persistRefund(refund: RefundDto) {
         handle[CANCEL_UNRESOLVED] = false
+        handle[CANCEL_CONFIRMED] = true
         handle[REFUND_AMOUNT] = refund.refundAmount
         handle[REFUND_STATUS] = refund.status
     }
 
+    private fun persistCancellationWithoutRefund() {
+        handle[CANCEL_UNRESOLVED] = false
+        handle[CANCEL_CONFIRMED] = true
+        handle.remove<Long>(REFUND_AMOUNT)
+        handle.remove<String>(REFUND_STATUS)
+    }
+
     private fun NetworkError.code(): String? = (this as? NetworkError.Http)?.body?.code
+
+    private fun NetworkError.isAccessDenied(): Boolean =
+        code() == "ACCESS_DENIED" || (this as? NetworkError.Http)?.status == 403
 
     private fun NetworkError.isDefinitiveCancelRejection(): Boolean = when (this) {
         is NetworkError.Http -> status in 400..499 && status !in AMBIGUOUS_CLIENT_STATUSES
@@ -239,8 +291,10 @@ class TicketDetailViewModel(
     private companion object {
         const val BOOKING_ID = "bookingId"
         const val CANCEL_UNRESOLVED = "cancelUnresolved"
+        const val CANCEL_CONFIRMED = "cancelConfirmed"
         const val REFUND_AMOUNT = "cancelRefundAmount"
         const val REFUND_STATUS = "cancelRefundStatus"
+        const val SUCCESS_STATUS = "SUCCESS"
         val CANCELLATION_CUTOFF: Duration = Duration.ofMinutes(30)
         val AMBIGUOUS_CLIENT_STATUSES = setOf(408, 425, 429, 499)
         val DETAIL_REFRESH_CODES = setOf("BOOKING_ALREADY_CANCELLED", "CANCELLATION_DEADLINE_PASSED")

@@ -166,6 +166,10 @@ fun TicketDetailScreen(
                 )
             }
             is CancelState.Rejected -> Text(cancel.message, color = MaterialTheme.colorScheme.error)
+            CancelState.Cancelled -> Text(
+                "Booking cancelled. A successful refund has not been confirmed.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             is CancelState.Refunded -> Text(
                 "Refund confirmed · ${cinemaMoney(cancel.refund.refundAmount)} · ${cancel.refund.status}",
                 color = MaterialTheme.colorScheme.primary,

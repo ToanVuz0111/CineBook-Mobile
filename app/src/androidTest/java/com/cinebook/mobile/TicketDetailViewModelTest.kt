@@ -109,6 +109,29 @@ class TicketDetailViewModelTest {
     }
 
     @Test
+    fun cancellationWindowIsRecheckedBeforeSendingAfterDialogWait() {
+        var now = showStart.minus(Duration.ofMinutes(31))
+        val repository = FakeTicketDataSource(confirmedDetail())
+        val viewModel = createViewModel(
+            SavedStateHandle(mapOf("bookingId" to 50)),
+            repository,
+            clock = { now },
+        )
+        await { viewModel.state.value.detail is TicketDetailLoadState.Content }
+
+        onMain { viewModel.promptCancel() }
+        assertEquals(CancelState.AwaitingConfirmation, viewModel.state.value.cancel)
+        now = showStart.minus(Duration.ofMinutes(29))
+
+        onMain { viewModel.confirmCancel() }
+        await { viewModel.state.value.cancel is CancelState.Rejected }
+
+        assertEquals(0, repository.cancelCalls.get())
+        assertFalse(viewModel.state.value.cancelWindowOpen)
+        assertFalse(viewModel.state.value.canRequestCancel)
+    }
+
+    @Test
     fun confirmedCancelSubmitsOnceShowsServerRefundAndRefreshesDetail() {
         val repository = FakeTicketDataSource(confirmedDetail())
         val handle = SavedStateHandle(mapOf("bookingId" to 50))
@@ -247,6 +270,20 @@ class TicketDetailViewModelTest {
     }
 
     @Test
+    fun cancelledBookingWithoutRefundPostingDoesNotConfirmRefund() {
+        assertCancelledWithoutConfirmedRefund(payments = emptyList())
+    }
+
+    @Test
+    fun failedRefundPostingDoesNotConfirmRefund() {
+        assertCancelledWithoutConfirmedRefund(
+            payments = listOf(
+                PaymentPostingDto("REFUND", "FAILED", 185_000, "2026-12-19T11:00:00Z")
+            )
+        )
+    }
+
+    @Test
     fun foreignCancelDenialIsNeutralAndDefinitive() {
         val repository = FakeTicketDataSource(confirmedDetail())
         repository.cancelAction = {
@@ -267,6 +304,44 @@ class TicketDetailViewModelTest {
         )
         assertEquals(1, repository.cancelCalls.get())
         assertFalse(handle.get<Boolean>("cancelUnresolved") ?: true)
+        assertTrue(viewModel.state.value.detail is TicketDetailLoadState.Failed)
+        assertFalse(viewModel.state.value.canRequestCancel)
+        onMain {
+            viewModel.promptCancel()
+            viewModel.confirmCancel()
+        }
+        instrumentation.waitForIdleSync()
+        assertEquals(1, repository.cancelCalls.get())
+    }
+
+    private fun assertCancelledWithoutConfirmedRefund(payments: List<PaymentPostingDto>) {
+        val repository = FakeTicketDataSource(confirmedDetail()).apply {
+            detailAction = { cancelledDetail(payments) }
+        }
+        val handle = SavedStateHandle(
+            mapOf(
+                "bookingId" to 50,
+                "cancelUnresolved" to true,
+                "cancelRefundAmount" to 185_000L,
+                "cancelRefundStatus" to "CANCELLED",
+            )
+        )
+        val viewModel = createViewModel(handle, repository)
+        await { viewModel.state.value.detail is TicketDetailLoadState.Content }
+
+        onMain { viewModel.reconcileUnknownCancel() }
+        await { viewModel.state.value.cancel == CancelState.Cancelled }
+
+        assertEquals("CANCELLED", viewModel.state.value.bookingStatus)
+        assertFalse(viewModel.state.value.cancel is CancelState.Refunded)
+        assertFalse(handle.get<Boolean>("cancelUnresolved") ?: true)
+        assertTrue(handle.get<Boolean>("cancelConfirmed") == true)
+        assertTrue(handle.get<Long>("cancelRefundAmount") == null)
+        assertTrue(handle.get<String>("cancelRefundStatus") == null)
+
+        val restored = createViewModel(handle, repository)
+        await { restored.state.value.detail is TicketDetailLoadState.Content }
+        assertEquals(CancelState.Cancelled, restored.state.value.cancel)
     }
 
     private fun confirmedDetail(startTime: String = showStart.toString()) = BookingDetailDto(
@@ -278,16 +353,18 @@ class TicketDetailViewModelTest {
         payments = listOf(PaymentPostingDto("PAYMENT", "SUCCESS", 185_000, "2026-12-19T10:00:00Z")),
     )
 
-    private fun cancelledDetail() = BookingDetailDto(
+    private fun cancelledDetail(
+        payments: List<PaymentPostingDto> = listOf(
+            PaymentPostingDto("PAYMENT", "SUCCESS", 185_000, "2026-12-19T10:00:00Z"),
+            PaymentPostingDto("REFUND", "SUCCESS", 185_000, "2026-12-19T11:00:00Z"),
+        ),
+    ) = BookingDetailDto(
         booking = summary("CANCELLED", showStart.toString()),
         tickets = listOf(
             TicketDto(901, "A01", 75_000),
             TicketDto(902, "C01", 110_000),
         ),
-        payments = listOf(
-            PaymentPostingDto("PAYMENT", "SUCCESS", 185_000, "2026-12-19T10:00:00Z"),
-            PaymentPostingDto("REFUND", "SUCCESS", 185_000, "2026-12-19T11:00:00Z"),
-        ),
+        payments = payments,
     )
 
     private fun summary(status: String, startTime: String) = BookingSummaryDto(

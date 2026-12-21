@@ -270,6 +270,39 @@ class TicketDetailViewModelTest {
     }
 
     @Test
+    fun deniedCancelReconciliationHidesCachedDetailAndKeepsOutcomeUnknown() {
+        val repository = FakeTicketDataSource(confirmedDetail()).apply {
+            cancelAction = { throw NetworkFailure(NetworkError.Connection) }
+        }
+        val handle = SavedStateHandle(mapOf("bookingId" to 50))
+        val viewModel = createViewModel(handle, repository)
+        await { viewModel.state.value.detail is TicketDetailLoadState.Content }
+
+        onMain {
+            viewModel.promptCancel()
+            viewModel.confirmCancel()
+        }
+        await { viewModel.state.value.cancel is CancelState.OutcomeUnknown }
+        assertEquals(1, repository.cancelCalls.get())
+        assertTrue(handle.get<Boolean>("cancelUnresolved") == true)
+
+        repository.detailAction = {
+            throw NetworkFailure(
+                NetworkError.Http(403, ApiErrorDto("ACCESS_DENIED", "ignored"))
+            )
+        }
+        onMain { viewModel.reconcileUnknownCancel() }
+        await {
+            viewModel.state.value.detail is TicketDetailLoadState.Failed &&
+                viewModel.state.value.cancel is CancelState.OutcomeUnknown
+        }
+
+        assertFalse(viewModel.state.value.detail is TicketDetailLoadState.Content)
+        assertTrue(handle.get<Boolean>("cancelUnresolved") == true)
+        assertEquals(1, repository.cancelCalls.get())
+    }
+
+    @Test
     fun cancelledBookingWithoutRefundPostingDoesNotConfirmRefund() {
         assertCancelledWithoutConfirmedRefund(payments = emptyList())
     }
@@ -281,6 +314,37 @@ class TicketDetailViewModelTest {
                 PaymentPostingDto("REFUND", "FAILED", 185_000, "2026-12-19T11:00:00Z")
             )
         )
+    }
+
+    @Test
+    fun restoredCancellationUpdatesToRefundedWhenDetailLaterReportsSuccessfulRefund() {
+        val repository = FakeTicketDataSource(confirmedDetail()).apply {
+            detailAction = { cancelledDetail(payments = emptyList()) }
+        }
+        val handle = SavedStateHandle(
+            mapOf(
+                "bookingId" to 50,
+                "cancelUnresolved" to true,
+            )
+        )
+        val initial = createViewModel(handle, repository)
+        await { initial.state.value.detail is TicketDetailLoadState.Content }
+
+        onMain { initial.reconcileUnknownCancel() }
+        await { initial.state.value.cancel == CancelState.Cancelled }
+        assertTrue(handle.get<Boolean>("cancelConfirmed") == true)
+
+        repository.detailAction = { cancelledDetail() }
+        val restored = createViewModel(handle, repository)
+        await {
+            restored.state.value.detail is TicketDetailLoadState.Content &&
+                restored.state.value.cancel is CancelState.Refunded
+        }
+
+        val refund = (restored.state.value.cancel as CancelState.Refunded).refund
+        assertEquals(185_000L, refund.refundAmount)
+        assertEquals("CANCELLED", refund.status)
+        assertEquals(185_000L, handle.get<Long>("cancelRefundAmount"))
     }
 
     @Test

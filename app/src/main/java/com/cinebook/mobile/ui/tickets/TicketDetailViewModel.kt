@@ -156,9 +156,7 @@ class TicketDetailViewModel(
             val detail = repository.detail(bookingId)
             applyDetail(detail)
             if (detail.booking.status == "CANCELLED") {
-                val successfulRefund = detail.payments.firstOrNull {
-                    it.paymentType == "REFUND" && it.paymentStatus == SUCCESS_STATUS
-                }
+                val successfulRefund = detail.successfulRefund()
                 if (successfulRefund != null) {
                     val refund = RefundDto(bookingId, "CANCELLED", successfulRefund.amount)
                     persistRefund(refund)
@@ -175,10 +173,17 @@ class TicketDetailViewModel(
                 )
             }
         } catch (failure: NetworkFailure) {
-            mutableState.value = mutableState.value.copy(
+            val current = mutableState.value
+            mutableState.value = current.copy(
+                detail = if (failure.error.isAccessDenied()) {
+                    TicketDetailLoadState.Failed(failure.error.toDetailMessage())
+                } else {
+                    current.detail
+                },
+                cancelWindowOpen = if (failure.error.isAccessDenied()) false else current.cancelWindowOpen,
                 cancel = CancelState.OutcomeUnknown(
                     "${failure.error.toCancelMessage()} The cancellation outcome is still unknown; retry this read-only check later."
-                )
+                ),
             )
         }
     }
@@ -195,10 +200,27 @@ class TicketDetailViewModel(
     }
 
     private fun applyDetail(detail: BookingDetailDto) {
-        mutableState.value = mutableState.value.copy(
+        val current = mutableState.value
+        val successfulRefund = if (
+            current.cancel is CancelState.Cancelled && detail.booking.status == "CANCELLED"
+        ) {
+            detail.successfulRefund()
+        } else {
+            null
+        }
+        val refund = successfulRefund?.let {
+            RefundDto(bookingId, "CANCELLED", it.amount)
+        }
+        if (refund != null) persistRefund(refund)
+        mutableState.value = current.copy(
             detail = TicketDetailLoadState.Content(detail),
             cancelWindowOpen = isCancellationWindowOpen(detail),
+            cancel = refund?.let { CancelState.Refunded(it) } ?: current.cancel,
         )
+    }
+
+    private fun BookingDetailDto.successfulRefund() = payments.firstOrNull {
+        it.paymentType == "REFUND" && it.paymentStatus == SUCCESS_STATUS
     }
 
     private fun isCancellationWindowOpen(detail: BookingDetailDto): Boolean {

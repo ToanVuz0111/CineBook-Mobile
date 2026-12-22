@@ -460,4 +460,63 @@ class ShowtimeViewModelTest {
             assertFalse(vmInvalid.validateSelection(12))
         }
     }
+
+    @Test
+    fun initialLoadAutoSelectsEarliestUpcomingShowtimeDateWhenTodayHasNoFutureScreenings() = runBlocking {
+        withTestScope { scope ->
+            // Late night 22/12/2026 22:32 ICT (15:32 UTC): Today (22/12) has no future showtimes,
+            // while Tomorrow (23/12) has future SCHEDULED showtime 29.
+            val clock = MutableClock(Instant.parse("2026-12-22T15:32:00Z"))
+            val tomorrowShowtime = ShowtimeDto(
+                showtimeId = 29,
+                movieId = 2,
+                roomId = 1,
+                startTime = "2026-12-23T09:00:00+07:00",
+                endTime = "2026-12-23T11:28:00+07:00",
+                standardPrice = 75_000L,
+                vipPrice = 110_000L,
+                status = ShowtimeStatus.SCHEDULED,
+            )
+            val laterShowtime = tomorrowShowtime.copy(
+                showtimeId = 41,
+                startTime = "2026-12-24T14:00:00+07:00",
+                endTime = "2026-12-24T16:28:00+07:00",
+            )
+            val showtimeSource = FakeShowtimeSource { _, date, _, _ ->
+                when (date) {
+                    LocalDate.of(2026, 12, 22) -> emptyList()
+                    LocalDate.of(2026, 12, 23) -> listOf(tomorrowShowtime)
+                    null -> listOf(
+                        // Include an expired Dec 20 row to ensure past rows are ignored
+                        tomorrowShowtime.copy(
+                            showtimeId = 12,
+                            startTime = "2026-12-20T17:00:00+07:00",
+                            endTime = "2026-12-20T19:28:00+07:00",
+                        ),
+                        tomorrowShowtime,
+                        laterShowtime,
+                    )
+                    else -> emptyList()
+                }
+            }
+
+            val viewModel = ShowtimeViewModel(
+                movieId = 2,
+                movieRepository = FakeMovieSource { inception },
+                showtimeRepository = showtimeSource,
+                clock = clock,
+                coroutineScope = scope,
+            )
+
+            // Automatically jumps from empty 22/12 to 23/12 and offers showtimeId = 29.
+            assertEquals(LocalDate.of(2026, 12, 23), viewModel.state.value.selectedDate)
+            assertEquals(listOf(29), viewModel.state.value.showtimes.map { it.showtimeId })
+            assertTrue(viewModel.validateSelection(29))
+
+            // Explicitly tapping Today (22/12) stays on 22/12 and shows its empty state honestly.
+            viewModel.selectDate(LocalDate.of(2026, 12, 22))
+            assertEquals(LocalDate.of(2026, 12, 22), viewModel.state.value.selectedDate)
+            assertTrue(viewModel.state.value.isEmptyForDate)
+        }
+    }
 }

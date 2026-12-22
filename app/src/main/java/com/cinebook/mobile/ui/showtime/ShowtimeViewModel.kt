@@ -103,6 +103,7 @@ class ShowtimeViewModel(
 
     private var loadJob: Job? = null
     private var requestGeneration: Long = 0L
+    private var hasResolvedInitialDate: Boolean = false
 
     init {
         if (movieId <= 0) {
@@ -111,7 +112,12 @@ class ShowtimeViewModel(
                 error = CatalogError.InvalidQuery("Invalid movie selection."),
             )
         } else {
-            loadSchedule(date = dates.first(), isRefresh = false, revalidateMovie = true)
+            loadSchedule(
+                date = dates.first(),
+                isRefresh = false,
+                revalidateMovie = true,
+                autoSelectNextAvailableDate = true,
+            )
         }
     }
 
@@ -125,6 +131,7 @@ class ShowtimeViewModel(
         ) {
             return
         }
+        hasResolvedInitialDate = true
         val updatedDates = if (date in current.availableDates) {
             current.availableDates
         } else {
@@ -142,6 +149,7 @@ class ShowtimeViewModel(
             date = date,
             isRefresh = false,
             revalidateMovie = current.movie == null || current.error != null,
+            autoSelectNextAvailableDate = false,
         )
     }
 
@@ -153,6 +161,7 @@ class ShowtimeViewModel(
             date = current.selectedDate,
             isRefresh = current.showtimes.isNotEmpty(),
             revalidateMovie = true,
+            autoSelectNextAvailableDate = false,
         )
     }
 
@@ -165,6 +174,7 @@ class ShowtimeViewModel(
             date = current.selectedDate,
             isRefresh = false,
             revalidateMovie = true,
+            autoSelectNextAvailableDate = !hasResolvedInitialDate,
         )
     }
 
@@ -206,6 +216,7 @@ class ShowtimeViewModel(
         date: LocalDate,
         isRefresh: Boolean,
         revalidateMovie: Boolean,
+        autoSelectNextAvailableDate: Boolean,
     ) {
         loadJob?.cancel()
         val generation = ++requestGeneration
@@ -240,6 +251,7 @@ class ShowtimeViewModel(
                 }
 
                 if (movie.status != MovieStatus.ACTIVE) {
+                    hasResolvedInitialDate = true
                     mutableState.value = mutableState.value.copy(
                         movie = movie,
                         showtimes = emptyList(),
@@ -280,6 +292,57 @@ class ShowtimeViewModel(
                 )
                 val startedCount = (matchingCinemaDay.size - futureShowtimes.size).coerceAtLeast(0)
 
+                if (futureShowtimes.isEmpty() && autoSelectNextAvailableDate) {
+                    val allScheduled = showtimeRepository.showtimes(
+                        movieId = movieId,
+                        date = null,
+                        status = ShowtimeStatus.SCHEDULED,
+                    )
+                    if (generation != requestGeneration) return@launch
+
+                    if (allScheduled.any { !it.isValidForMovie(movieId) }) {
+                        mutableState.value = mutableState.value.copy(
+                            movie = movie,
+                            showtimes = emptyList(),
+                            startedOnDateCount = 0,
+                            isLoading = false,
+                            isRefreshing = false,
+                            error = CatalogError.InvalidResponse,
+                        )
+                        return@launch
+                    }
+
+                    val refreshedNow = Instant.now(clock)
+                    val allFuture = allScheduled.filterFutureScheduled(now = refreshedNow)
+                    val nextDate = allFuture.firstOrNull()?.cinemaDate()
+                    if (nextDate != null && nextDate != date) {
+                        val nextDayMatches = allScheduled.filter {
+                            it.status == ShowtimeStatus.SCHEDULED && it.cinemaDate() == nextDate
+                        }
+                        val nextDayFuture = allFuture.filter { it.cinemaDate() == nextDate }
+                        val nextDayStarted = (nextDayMatches.size - nextDayFuture.size).coerceAtLeast(0)
+                        val latest = mutableState.value
+                        val updatedDates = if (nextDate in latest.availableDates) {
+                            latest.availableDates
+                        } else {
+                            (latest.availableDates + nextDate).distinct().sorted()
+                        }
+                        hasResolvedInitialDate = true
+                        mutableState.value = latest.copy(
+                            movie = movie,
+                            availableDates = updatedDates,
+                            selectedDate = nextDate,
+                            showtimes = nextDayFuture,
+                            startedOnDateCount = nextDayStarted,
+                            isLoading = false,
+                            isRefreshing = false,
+                            error = null,
+                        )
+                        return@launch
+                    }
+                }
+
+                hasResolvedInitialDate = true
                 mutableState.value = mutableState.value.copy(
                     movie = movie,
                     showtimes = futureShowtimes,

@@ -30,7 +30,7 @@ internal class ShellBackend : Closeable {
     @Volatile var customer = 1
     private var owner = 0
     private var cancelled = false
-    private val tomorrow = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(1)
+    val tomorrow = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(1)
     private fun movie(id: Int, title: String) =
         """{"movieId":$id,"title":"$title","durationMinutes":90,"releaseDate":null,"genres":[],"status":"ACTIVE"}"""
     private val tickets = """[{"ticketId":43,"seatCode":"A01","price":75000}]"""
@@ -69,7 +69,7 @@ internal class ShellBackend : Closeable {
                 inventories.incrementAndGet()
                 val showtime = path.split('/')[1].toInt()
                 val available = showtime != 9 || owner == 0 || cancelled
-                """{"showtimeId":$showtime,"seats":[{"seatId":7,"seatCode":"A01","seatType":"STANDARD","price":75000,"available":$available}]}"""
+                """{"showtimeId":$showtime,"seats":[{"seatId":7,"seatCode":"A01","seatType":"STANDARD","price":75000,"available":$available},{"seatId":8,"seatCode":"A02","seatType":"VIP","price":110000,"available":false}]}"""
             }
             "auth/csrf" -> """{"headerName":"X-CSRF-TOKEN","token":"fixture"}"""
             "auth/login", "auth/me" -> """{"userId":$customer,"username":"Customer$customer","roles":["CUSTOMER"]}"""
@@ -99,7 +99,10 @@ internal class ShellBackend : Closeable {
                 else -> page("", 0)
             }
             "bookings/42" -> {
-                val payments = if (cancelled) """[{"paymentType":"REFUND","paymentStatus":"SUCCESS","amount":75000,"transactionUtc":"${Instant.now()}"}]""" else "[]"
+                val types = if (cancelled) listOf("PAYMENT", "REFUND") else listOf("PAYMENT")
+                val payments = types.joinToString(prefix = "[", postfix = "]") {
+                    """{"paymentType":"$it","paymentStatus":"SUCCESS","amount":75000,"transactionUtc":"${Instant.now()}"}"""
+                }
                 """{"booking":$summary,"tickets":$tickets,"payments":$payments}"""
             }
             "bookings/42/cancel" -> {

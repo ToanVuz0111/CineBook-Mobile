@@ -30,7 +30,6 @@ import com.cinebook.mobile.ui.showtime.ShowtimeRoute
 import com.cinebook.mobile.ui.booking.*
 import com.cinebook.mobile.ui.tickets.MyTicketsScreen
 import com.cinebook.mobile.ui.tickets.TicketsViewModel
-import com.cinebook.mobile.ui.tickets.CancelState
 import com.cinebook.mobile.ui.tickets.TicketDetailScreen
 import com.cinebook.mobile.ui.tickets.TicketDetailViewModel
 import kotlinx.coroutines.launch
@@ -58,9 +57,8 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
         } else null
         val back: () -> Unit = {
             if (entry == nav.currentBackStackEntry &&
-                ticketModel?.state?.value?.cancel !is CancelState.Submitting &&
-                ticketModel?.state?.value?.cancel !is CancelState.OutcomeUnknown &&
-                (current != Destination.Checkout || checkoutModel?.allowsBack() != false)) {
+                ticketModel?.state?.value?.canNavigateBack != false &&
+                checkoutModel?.state?.value?.submission?.allowsBack() != false) {
                 nav.navigateUp()
             }
         }
@@ -77,6 +75,8 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
         val snackbar = remember { SnackbarHostState() }
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
             CineBookTopAppBar(current?.title ?: "CineBook",
+                backEnabled = ticketModel?.state?.collectAsStateWithLifecycle()?.value?.canNavigateBack != false &&
+                    checkoutModel?.state?.collectAsStateWithLifecycle()?.value?.submission?.allowsBack() != false,
                 onBack = if (current != null && current !in tabs) back else null) {
                 Box {
                     TextButton(onClick = { showModes = true }) { Text("Appearance") }
@@ -241,7 +241,7 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
                                     }
                                 } else {
                                     val backToSeats: () -> Unit = {
-                                        if (nav.currentBackStackEntry == child && model.allowsBack()) nav.popBackStack()
+                                        if (nav.currentBackStackEntry == child && model.state.value.submission.allowsBack()) nav.popBackStack()
                                     }
                                     BackHandler(onBack = backToSeats)
                                     CheckoutScreen(state, model::setPaymentOutcome, model::submitBooking,
@@ -286,7 +286,7 @@ private fun bookingModel(nav: NavHostController, child: NavBackStackEntry, conta
     })
 }
 
-private fun BookingViewModel.allowsBack() = when (state.value.submission) {
+private fun BookingSubmissionState.allowsBack() = when (this) {
     BookingSubmissionState.Ready, is BookingSubmissionState.Rejected -> true
     else -> false
 }

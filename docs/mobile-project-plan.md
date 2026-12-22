@@ -11,7 +11,7 @@ I01–I02 were completed at `24c89cd` and merged into main at `652ccf4`. M2 can 
 | M1 · feature/integration | I01 - Team Setup & Onboarding | Remote branches, reproducible setup, dated fixtures, build and smoke results |
 | M1 | I02 - Integration Contracts | Reviewed ownership, endpoint shapes, callbacks, draft and UI conventions |
 | M1 | I03 - Feature Code Review | Review M2 and M3 code and tests against the integration contracts and resolve review findings |
-| M1 | I04 - Navigation & Dependency Integration | Wire both features into AppContainer and the navigation shell. Verify ID handoffs, graph-scoped checkout and Customer route guards |
+| M1 | I04 - Navigation & Dependency Integration | Ready for I05 review on 22 December 2026, integration worktree based on `0505b86`. Build, 53 JVM tests, lint and all seven production-shell tests passed on the combined build. Live B09 contention and refund/inventory checks remain pending. [Navigation and device evidence](mobile-test-plan.md#i04-combined-navigation--22-december-2026) |
 | M1 | I05 - UI/UX Consistency | Check both feature flows against shared controls, themes, spacing, accessibility and date/currency formatting |
 | M1 | I06 - End-to-End System Testing | Run the full Customer journey, session reset, payment failure, network recovery and cancellation cases on the combined build |
 | M1 | I07 - Project Documentation | Update setup, architecture, API references and test evidence for the integrated revision |

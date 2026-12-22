@@ -1,5 +1,7 @@
 package com.cinebook.mobile.ui.home
 
+import android.content.Context
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +17,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
 import com.cinebook.mobile.data.local.ThemeMode
 import com.cinebook.mobile.data.model.MovieDto
 import com.cinebook.mobile.data.model.MovieStatus
@@ -82,9 +89,12 @@ fun MovieCard(
             horizontalArrangement = Arrangement.spacedBy(CinemaSpacing.group),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MoviePosterPlaceholder(
+            MoviePoster(
                 movieId = movie.movieId,
                 title = movie.title,
+                modifier = Modifier
+                    .width(72.dp)
+                    .height(96.dp),
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -116,6 +126,59 @@ fun MovieCard(
     }
 }
 
+@DrawableRes
+internal fun resolveMoviePosterRes(context: Context, movieId: Int): Int? {
+    val resId = context.resources.getIdentifier(
+        "poster_$movieId",
+        "drawable",
+        context.packageName,
+    )
+    return resId.takeIf { it != 0 }
+}
+
+@Composable
+fun MoviePoster(
+    movieId: Int,
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val posterRes = remember(context, movieId) {
+        resolveMoviePosterRes(context = context, movieId = movieId)
+    }
+
+    if (posterRes != null) {
+        SubcomposeAsyncImage(
+            model = posterRes,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            loading = {
+                MoviePosterPlaceholder(
+                    movieId = movieId,
+                    title = title,
+                    modifier = modifier,
+                )
+            },
+            error = {
+                MoviePosterPlaceholder(
+                    movieId = movieId,
+                    title = title,
+                    modifier = modifier,
+                )
+            },
+            modifier = modifier
+                .clip(MaterialTheme.shapes.small)
+                .clearAndSetSemantics { },
+        )
+    } else {
+        MoviePosterPlaceholder(
+            movieId = movieId,
+            title = title,
+            modifier = modifier,
+        )
+    }
+}
+
 @Composable
 private fun MoviePosterPlaceholder(
     movieId: Int,
@@ -138,10 +201,7 @@ private fun MoviePosterPlaceholder(
         shape = MaterialTheme.shapes.small,
         color = containerColor,
         contentColor = contentColor,
-        modifier = modifier
-            .width(72.dp)
-            .height(96.dp)
-            .clearAndSetSemantics { },
+        modifier = modifier.clearAndSetSemantics { },
     ) {
         Box(
             contentAlignment = Alignment.Center,

@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -36,6 +39,7 @@ import com.cinebook.mobile.ui.components.EmptyContent
 import com.cinebook.mobile.ui.components.ErrorContent
 import com.cinebook.mobile.ui.components.LoadingContent
 import com.cinebook.mobile.ui.components.PrimaryButton
+import com.cinebook.mobile.ui.home.MoviePoster
 import com.cinebook.mobile.ui.home.formatDurationMinutes
 import com.cinebook.mobile.ui.home.formatMovieReleaseDate
 import com.cinebook.mobile.ui.theme.CineBookTheme
@@ -147,13 +151,30 @@ fun MovieDetailScreen(
                     }
                 }
 
-                MovieStatusBadge(status = movie.status)
-
-                Text(
-                    text = movie.title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CinemaSpacing.group),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MoviePoster(
+                        movieId = movie.movieId,
+                        title = movie.title,
+                        modifier = Modifier
+                            .width(108.dp)
+                            .height(144.dp),
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(CinemaSpacing.small),
+                    ) {
+                        MovieStatusBadge(status = movie.status)
+                        Text(
+                            text = movie.title,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                }
 
                 Card(
                     shape = MaterialTheme.shapes.medium,

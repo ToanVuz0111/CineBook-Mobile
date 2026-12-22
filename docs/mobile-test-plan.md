@@ -21,6 +21,22 @@ These are planned checks. F01 inspected source and existing test assets. Record 
 
 ## Execution and evidence
 
+### I04 combined navigation · 22 December 2026
+
+Tested the uncommitted integration worktree on `0505b86` (PR #8). PR #7 already included I04.1 at `1dd4551`. The Pixel 6 API 37 tests use the production NavHost, AppContainer and SessionManager with ShellBackend on loopback.
+
+Final command: `.\gradlew.bat assembleDebug testDebugUnitTest lintDebug connectedDebugAndroidTest --offline --max-workers=2`. All four tasks passed. The JVM XML recorded 53 passes. Lint reported 0 errors and 12 warnings. Connected XML recorded 62 cases. All seven ShellIntegrationTest cases passed among the 59 passes. Three live opt-in cases were skipped. An initial overlapping Gradle invocation failed in dex generation. The first full device run exposed a failure navigating Home after cancellation. After changing Home to pop to its existing entry, both the focused cancellation test and the full device run passed.
+
+| Path | Observed result with ShellBackend |
+| --- | --- |
+| Catalog → booking → ticket detail | Selected movie 4, screening 9 and seat 7. The create response supplied booking 42. Success opened the owned ticket detail and Back returned through Success to showtime selection. |
+| Draft lifetime | Checkout Back retained the seat. Abandoning that graph and selecting screening 15 opened its own inventory with an empty draft, even though both inventories contained seat ID 7. |
+| My Tickets → detail → cancel | Toolbar and system Back kept the pending cancellation on detail. After one cancellation, history showed booking 42 as cancelled without tapping Refresh. Returning Home and reopening screening 9 issued another inventory GET and showed A01 available and unselected. |
+| Lost cancellation response | ShellBackend applied the cancellation and returned 503. After Activity recreation, toolbar, system and screen Back preserved the unknown outcome. An explicit status read displayed the successful 75,000 VND refund. The fixture recorded one purchase and one cancellation. |
+| Identity reset | A guest could browse but could not read seats. Checkout reconciliation and history exercised protected 401 resets. A second Customer received fresh history and draft state. After logout, My Tickets opened Login and Back returned to guest Home. |
+
+The isolated Spring service did not accept connections at either `127.0.0.1:8080/api/health` or `/api/health/database`. No live booking or cancellation was sent. B09 live contention between two Customers and server refund/inventory verification after cancellation remain pending.
+
 ### I04.1 integrated application shell · 21 December 2026
 
 Verified the integration worktree based on `b392d30` using JDK 25, the pinned Gradle/SDK configuration and Pixel 6 API 37. The new instrumentation exercises the production CineBookShell, AppContainer, repositories and SessionManager against a scripted loopback API. The fixture supplies a screening on the next cinema day. Its booking IDs are test data.

@@ -5,8 +5,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -15,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.cinebook.mobile.data.model.PaymentOutcome
 import com.cinebook.mobile.data.model.SeatDto
@@ -58,12 +62,20 @@ fun SeatSelectionScreen(
                         FilterChip(
                             selected = seat.seatId in state.selectedSeatIds,
                             enabled = seat.available && editable,
+                            colors = FilterChipDefaults.filterChipColors(
+                                disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
                             onClick = { onSeatToggled(seat.seatId) },
                             label = {
                                 Column {
                                     Text(seat.seatCode)
-                                    Text("${seat.seatType} · ${cinemaMoney(seat.price)}")
-                                    Text(if (seat.available) "Available" else "Unavailable")
+                                    Text(seat.seatType)
+                                    Text(cinemaMoney(seat.price))
+                                    Text(when {
+                                        !seat.available -> "Unavailable"
+                                        seat.seatId in state.selectedSeatIds -> "Selected"
+                                        else -> "Available"
+                                    })
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().heightIn(min = CinemaSpacing.touch),
@@ -120,17 +132,17 @@ fun CheckoutScreen(
             Text("${selectedSeats.size} ticket(s)")
             Text("Estimated total · ${cinemaMoney(state.estimatedTotal)}")
             Text("Simulated payment", style = MaterialTheme.typography.titleMedium)
-            PaymentOutcome.entries.forEach { outcome ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = state.paymentOutcome == outcome,
-                        onClick = { onPaymentOutcomeChanged(outcome) },
-                        enabled = submission.isEditable(),
-                    )
-                    TextButton(
-                        onClick = { onPaymentOutcomeChanged(outcome) },
-                        enabled = submission.isEditable(),
+            Column(Modifier.selectableGroup()) {
+                PaymentOutcome.entries.forEach { outcome ->
+                    val selected = state.paymentOutcome == outcome
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = CinemaSpacing.touch)
+                            .selectable(selected, enabled = submission.isEditable(), role = Role.RadioButton,
+                                onClick = { onPaymentOutcomeChanged(outcome) }),
+                        horizontalArrangement = Arrangement.spacedBy(CinemaSpacing.group),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        RadioButton(selected, onClick = null, enabled = submission.isEditable())
                         Text(if (outcome == PaymentOutcome.SUCCESS) "Success" else "Failure")
                     }
                 }

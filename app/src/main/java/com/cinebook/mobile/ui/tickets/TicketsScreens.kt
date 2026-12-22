@@ -187,8 +187,9 @@ fun TicketDetailScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = CinemaSpacing.touch)) {
-            Text("Back to My Tickets")
+        TextButton(onClick = onBack, enabled = state.canNavigateBack,
+            modifier = Modifier.fillMaxWidth().heightIn(min = CinemaSpacing.touch)) {
+            Text("Back")
         }
     }
 }

@@ -37,6 +37,9 @@ data class TicketDetailUiState(
     val cancel: CancelState = CancelState.Idle,
     val cancelWindowOpen: Boolean = false,
 ) {
+    val canNavigateBack: Boolean
+        get() = cancel !is CancelState.Submitting && cancel !is CancelState.OutcomeUnknown
+
     val bookingStatus: String?
         get() = (detail as? TicketDetailLoadState.Content)?.detail?.booking?.status
 

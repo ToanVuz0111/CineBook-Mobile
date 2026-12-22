@@ -7,6 +7,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -28,6 +30,8 @@ import com.cinebook.mobile.ui.showtime.ShowtimeRoute
 import com.cinebook.mobile.ui.booking.*
 import com.cinebook.mobile.ui.tickets.MyTicketsScreen
 import com.cinebook.mobile.ui.tickets.TicketsViewModel
+import com.cinebook.mobile.ui.tickets.TicketDetailScreen
+import com.cinebook.mobile.ui.tickets.TicketDetailViewModel
 import kotlinx.coroutines.launch
 import java.io.IOException
 
@@ -47,9 +51,14 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
         val checkoutModel = if (current == Destination.Checkout && customer != null) {
             bookingModel(nav, requireNotNull(entry), container)
         } else null
+        val ticketModel = if (current == Destination.Ticket && customer != null &&
+            (entry?.arguments?.getInt("bookingId") ?: 0) > 0) {
+            ticketDetailModel(requireNotNull(entry), container)
+        } else null
         val back: () -> Unit = {
             if (entry == nav.currentBackStackEntry &&
-                (current != Destination.Checkout || checkoutModel?.allowsBack() != false)) {
+                ticketModel?.state?.value?.canNavigateBack != false &&
+                checkoutModel?.state?.value?.submission?.allowsBack() != false) {
                 nav.navigateUp()
             }
         }
@@ -66,6 +75,8 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
         val snackbar = remember { SnackbarHostState() }
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
             CineBookTopAppBar(current?.title ?: "CineBook",
+                backEnabled = ticketModel?.state?.collectAsStateWithLifecycle()?.value?.canNavigateBack != false &&
+                    checkoutModel?.state?.collectAsStateWithLifecycle()?.value?.submission?.allowsBack() != false,
                 onBack = if (current != null && current !in tabs) back else null) {
                 Box {
                     TextButton(onClick = { showModes = true }) { Text("Appearance") }
@@ -93,6 +104,8 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
                             if (entry != nav.currentBackStackEntry) return@NavigationBarItem
                             if (tab.customerOnly && customer == null) {
                                 nav.navigate(Destination.Login.route) { launchSingleTop = true }
+                            } else if (tab == Destination.Home) {
+                                nav.popBackStack(Destination.Home.route, inclusive = false, saveState = true)
                             } else nav.navigate(tab.route) {
                                 popUpTo(nav.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
@@ -152,10 +165,23 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
                                         initializer { TicketsViewModel(destinationEntry.savedStateHandle, container.bookingRepository) }
                                     })
                                     val state by model.state.collectAsStateWithLifecycle()
+                                    // The first load belongs to the ViewModel. Re-read even a restored tab.
+                                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                                        val handle = destinationEntry.savedStateHandle
+                                        if (handle.get<Boolean>("historyVisited") == true) model.refresh()
+                                        handle["historyVisited"] = true
+                                    }
                                     MyTicketsScreen(state, model::setQuery, model::submitSearch, model::loadMore,
                                         model::refresh) { open(Destination.Ticket, it) }
                                 }
-                                Destination.Ticket -> EmptyContent("Booking #$id", "Ticket detail is not available yet.")
+                                Destination.Ticket -> {
+                                    val model = ticketDetailModel(destinationEntry, container)
+                                    val state by model.state.collectAsStateWithLifecycle()
+                                    val leave = { if (destinationEntry == nav.currentBackStackEntry) back() }
+                                    BackHandler(onBack = leave)
+                                    TicketDetailScreen(state, leave, model::retryDetail, model::promptCancel,
+                                        model::dismissCancel, model::confirmCancel, model::reconcileUnknownCancel)
+                                }
                                 Destination.Login -> {
                                     val model = viewModel<LoginViewModel>(factory = viewModelFactory {
                                         initializer { LoginViewModel(container.auth) }
@@ -215,7 +241,7 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
                                     }
                                 } else {
                                     val backToSeats: () -> Unit = {
-                                        if (nav.currentBackStackEntry == child && model.allowsBack()) nav.popBackStack()
+                                        if (nav.currentBackStackEntry == child && model.state.value.submission.allowsBack()) nav.popBackStack()
                                     }
                                     BackHandler(onBack = backToSeats)
                                     CheckoutScreen(state, model::setPaymentOutcome, model::submitBooking,
@@ -238,6 +264,12 @@ fun CineBookShell(container: AppContainer, mode: ThemeMode) {
 }
 
 @Composable
+private fun ticketDetailModel(entry: NavBackStackEntry, container: AppContainer): TicketDetailViewModel =
+    viewModel(viewModelStoreOwner = entry, factory = viewModelFactory {
+        initializer { TicketDetailViewModel(entry.savedStateHandle, container.bookingRepository) }
+    })
+
+@Composable
 private fun Gate(dest: Destination, customer: Boolean, onLogin: () -> Unit, content: @Composable () -> Unit) {
     if (dest.customerOnly && !customer) LaunchedEffect(Unit) { onLogin() } else content()
 }
@@ -254,7 +286,7 @@ private fun bookingModel(nav: NavHostController, child: NavBackStackEntry, conta
     })
 }
 
-private fun BookingViewModel.allowsBack() = when (state.value.submission) {
+private fun BookingSubmissionState.allowsBack() = when (this) {
     BookingSubmissionState.Ready, is BookingSubmissionState.Rejected -> true
     else -> false
 }

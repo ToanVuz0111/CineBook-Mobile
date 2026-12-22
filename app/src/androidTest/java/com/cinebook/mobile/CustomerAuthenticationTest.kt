@@ -76,7 +76,7 @@ class CustomerAuthenticationTest {
         rule.onNodeWithText("Sign out").performScrollTo().performClick()
         rule.onNode(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
         rule.waitUntil(10_000) { container.auth.identity.value == null }
-        awaitText("Development placeholder")
+        awaitText("Search movies")
         rule.onNodeWithText("Profile").performClick()
         awaitText("Sign in")
         rule.onNodeWithText("Back").performClick()

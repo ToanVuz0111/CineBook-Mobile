@@ -21,6 +21,38 @@ These are planned checks. F01 inspected source and existing test assets. Record 
 
 ## Execution and evidence
 
+### I04 combined navigation · 22 December 2026
+
+Tested the uncommitted integration worktree on `0505b86` (PR #8). PR #7 already included I04.1 at `1dd4551`. The Pixel 6 API 37 tests use the production NavHost, AppContainer and SessionManager with ShellBackend on loopback.
+
+Final command: `.\gradlew.bat assembleDebug testDebugUnitTest lintDebug connectedDebugAndroidTest --offline --max-workers=2`. All four tasks passed. The JVM XML recorded 53 passes. Lint reported 0 errors and 12 warnings. Connected XML recorded 62 cases. All seven ShellIntegrationTest cases passed among the 59 passes. Three live opt-in cases were skipped. An initial overlapping Gradle invocation failed in dex generation. The first full device run exposed a failure navigating Home after cancellation. After changing Home to pop to its existing entry, both the focused cancellation test and the full device run passed.
+
+| Path | Observed result with ShellBackend |
+| --- | --- |
+| Catalog → booking → ticket detail | Selected movie 4, screening 9 and seat 7. The create response supplied booking 42. Success opened the owned ticket detail and Back returned through Success to showtime selection. |
+| Draft lifetime | Checkout Back retained the seat. Abandoning that graph and selecting screening 15 opened its own inventory with an empty draft, even though both inventories contained seat ID 7. |
+| My Tickets → detail → cancel | Toolbar and system Back kept the pending cancellation on detail. After one cancellation, history showed booking 42 as cancelled without tapping Refresh. Returning Home and reopening screening 9 issued another inventory GET and showed A01 available and unselected. |
+| Lost cancellation response | ShellBackend applied the cancellation and returned 503. After Activity recreation, toolbar, system and screen Back preserved the unknown outcome. An explicit status read displayed the successful 75,000 VND refund. The fixture recorded one purchase and one cancellation. |
+| Identity reset | A guest could browse but could not read seats. Checkout reconciliation and history exercised protected 401 resets. A second Customer received fresh history and draft state. After logout, My Tickets opened Login and Back returned to guest Home. |
+
+The isolated Spring service did not accept connections at either `127.0.0.1:8080/api/health` or `/api/health/database`. No live booking or cancellation was sent. B09 live contention between two Customers and server refund/inventory verification after cancellation remain pending.
+
+### I04.1 integrated application shell · 21 December 2026
+
+Verified the integration worktree based on `b392d30` using JDK 25, the pinned Gradle/SDK configuration and Pixel 6 API 37. The new instrumentation exercises the production CineBookShell, AppContainer, repositories and SessionManager against a scripted loopback API. The fixture supplies a screening on the next cinema day. Its booking IDs are test data.
+
+| Check | Observed result |
+| --- | --- |
+| assembleDebug / testDebugUnitTest / lintDebug | Debug build passed. All 53 JVM tests passed. Lint reported 12 warnings and zero errors. |
+| connectedDebugAndroidTest | Instrumentation XML contains 45 cases. 42 passed, zero failed, three live opt-ins skipped. All four new ShellIntegrationTest cases passed. |
+| Guest and argument handling | Invalid movie ID stayed on Home. A valid movie reached detail and showtime selection. Selecting its screening opened Login without loading seats. Back returned to guest Home. Device testing exposed an Android regex error in the original ID builder; the corrected builder passed the whole journey. |
+| Customer draft and confirmation | One inventory load supplied Seats and Checkout across Back and Activity recreation. The seat and simulated payment choice survived. Restoration issued zero writes. Two confirm callbacks issued one purchase. Server booking ID 42 reached Success and the temporary detail route. Back from Success reached Showtime Selection. |
+| Ambiguous checkout | Held the purchase response, returned 503 after recording the sale, then held the reconciliation read. Toolbar and system Back kept checkout active through submission, unknown outcome and reconciliation. Check booking status found the sale, and My Tickets refreshed and opened its ID. The fixture observed exactly one booking POST. |
+| Private state and foundation | A protected 401 during reconciliation reset the shell. Another Customer obtained an empty draft and fresh history/search state. Tests also exercised expiry from history, Profile logout, protected-tab Back, login validation and theme recreation. |
+| Live isolated backend | **BLOCKED.** Neither host health endpoint accepted a connection on port 8080. The database target and a future live screening could not be verified. No live Customer write was attempted. The skipped cases were readOnlyBackendHealth, isolatedCustomerJourney and optInLiveGuestCatalogVerification. |
+
+Repeat from the repository root with `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:connectedDebugAndroidTest --offline --max-workers=2` using a populated dependency cache and a running emulator. For live verification, first confirm both health probes and CineBook_Mobile_Test, then select a newly verified future screening with available seats. The December 20 screening 12 has expired. See the [session recovery workflow](mobile-architecture.md#i041-production-navigation) before retrying an interrupted checkout.
+
 ### F05 Customer authentication checkpoint
 
 On Pixel 6 API 37 the opt-in isolatedCustomerJourney instrumentation test passed through the actual forms. Both host health endpoints returned HTTP 200. Before submitting registration, the Android test checked its local network permission, read health through the shared client, and required a connected database named CineBook_Mobile_Test. Registration showed the success message while signed out. Login returned to Home. Profile fetched the Customer username, ID and role. Confirmed logout cleared the session; opening Profile again led to Login and Back returned to guest Home.

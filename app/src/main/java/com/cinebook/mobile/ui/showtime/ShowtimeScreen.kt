@@ -285,6 +285,7 @@ fun ShowtimeScreen(
                                 ) {
                                     Text(
                                         text = "${state.showtimes.size} upcoming ${if (state.showtimes.size == 1) "screening" else "screenings"}",
+                                        modifier = Modifier.weight(1f),
                                         style = MaterialTheme.typography.titleLarge,
                                     )
                                     TextButton(

@@ -12,9 +12,10 @@ import com.cinebook.mobile.ui.theme.CinemaSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CineBookTopAppBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
+fun CineBookTopAppBar(title: String, onBack: (() -> Unit)? = null, backEnabled: Boolean = true,
+                      actions: @Composable RowScope.() -> Unit = {}) {
     TopAppBar(title = { Text(title) }, navigationIcon = {
-        if (onBack != null) TextButton(onClick = onBack) { Text("Back") }
+        if (onBack != null) TextButton(onClick = onBack, enabled = backEnabled) { Text("Back") }
     }, actions = actions)
 }
 

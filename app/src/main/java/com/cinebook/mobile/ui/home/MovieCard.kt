@@ -94,7 +94,7 @@ fun MovieCard(
                 title = movie.title,
                 modifier = Modifier
                     .width(72.dp)
-                    .height(96.dp),
+                    .height(108.dp),
             )
             Column(
                 modifier = Modifier.weight(1f),

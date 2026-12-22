@@ -1,6 +1,8 @@
 package com.cinebook.mobile.ui.movie
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,6 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -82,13 +87,15 @@ fun MovieDetailScreen(
     modifier: Modifier = Modifier,
     onRefresh: () -> Unit = {},
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(CinemaSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(CinemaSpacing.group),
-    ) {
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(CinemaSpacing.screen),
+            verticalArrangement = Arrangement.spacedBy(CinemaSpacing.group),
+        ) {
         when {
             state.isLoading && state.movie == null -> {
                 LoadingContent("Loading movie details…")
@@ -151,28 +158,57 @@ fun MovieDetailScreen(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(CinemaSpacing.group),
-                    verticalAlignment = Alignment.CenterVertically,
+                val bgColor = MaterialTheme.colorScheme.background
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.large),
                 ) {
                     MoviePoster(
                         movieId = movie.movieId,
                         title = movie.title,
                         modifier = Modifier
-                            .width(108.dp)
-                            .height(144.dp),
+                            .matchParentSize()
+                            .blur(20.dp),
                     )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(CinemaSpacing.small),
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        bgColor.copy(alpha = 0.45f),
+                                        bgColor.copy(alpha = 0.85f),
+                                        bgColor,
+                                    ),
+                                ),
+                            ),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(CinemaSpacing.group),
+                        horizontalArrangement = Arrangement.spacedBy(CinemaSpacing.group),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        MovieStatusBadge(status = movie.status)
-                        Text(
-                            text = movie.title,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
+                        MoviePoster(
+                            movieId = movie.movieId,
+                            title = movie.title,
+                            modifier = Modifier
+                                .width(108.dp)
+                                .height(162.dp),
                         )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(CinemaSpacing.small),
+                        ) {
+                            MovieStatusBadge(status = movie.status)
+                            Text(
+                                text = movie.title,
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
                     }
                 }
 
@@ -255,23 +291,42 @@ fun MovieDetailScreen(
                     }
                 }
 
-                PrimaryButton(
-                    label = "Select Showtime",
-                    onClick = {
-                        if (state.canSelectShowtime) {
-                            onShowtimes(movie.movieId)
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = state.canSelectShowtime,
-                )
-
                 TextButton(
                     onClick = onRefresh,
                     enabled = !state.isRefreshing,
                     modifier = Modifier.heightIn(min = CinemaSpacing.touch),
                 ) {
                     Text("Refresh details")
+                }
+            }
+        }
+        }
+
+        val loadedMovie = state.movie
+        if (loadedMovie != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 3.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = CinemaSpacing.screen, vertical = CinemaSpacing.group),
+                    ) {
+                        PrimaryButton(
+                            label = "Select Showtime",
+                            onClick = {
+                                if (state.canSelectShowtime) {
+                                    onShowtimes(loadedMovie.movieId)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = state.canSelectShowtime,
+                        )
+                    }
                 }
             }
         }
